@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { apiGet, apiPost } from '../api.js';
+import Board from '../components/Board.jsx';
+import { applyAutoReply, giveUp, solutionArrows, start, userMove } from '../lib/puzzleSession.js';
+
+const MOTIFS = ['mate', 'fork', 'pin', 'skewer', 'discovered', 'hanging', 'other'];
+const REPLY_DELAY_MS = 400;
+
+export default function Puzzles() {
+  const [params, setParams] = useSearchParams();
+  const motif = params.get('motif') || '';
+  const [puzzle, setPuzzle] = useState(null);
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reveal, setReveal] = useState(false);
+  const recorded = useRef(false);
+  const requestId = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoading(true);
+    setError('');
+    setReveal(false);
+    setPuzzle(null);
+    setSession(null);
+    try {
+      const p = await apiGet(`/api/puzzles${motif ? `?motif=${encodeURIComponent(motif)}` : ''}`);
+      if (id !== requestId.current) return;
+      recorded.current = false;
+      setPuzzle(p);
+      setSession(p ? start(p) : null);
+    } catch (err) {
+      if (id !== requestId.current) return;
+      setError(err.message);
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [motif]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Opponent reply after a short delay.
+  const pendingReply = session && session.autoReply;
+  useEffect(() => {
+    if (!pendingReply) return undefined;
+    const t = setTimeout(() => setSession((s) => s && applyAutoReply(s)), REPLY_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [pendingReply, session && session.index]);
+
+  // Exactly one attempt per puzzle, on the first solved/failed transition.
+  const status = session && session.status;
+  useEffect(() => {
+    if (!puzzle || recorded.current || (status !== 'solved' && status !== 'failed')) return;
+    recorded.current = true;
+    apiPost(`/api/puzzles/${puzzle.gameId}/${puzzle.ply}/attempt`, { solved: status === 'solved' })
+      .catch((err) => setError(err.message));
+  }, [status, puzzle]);
+
+  function onMove(uci) {
+    if (!session || session.status !== 'playing' || session.autoReply) return false;
+    const next = userMove(session, uci);
+    setSession(next);
+    return next.status !== 'failed';
+  }
+
+  function setMotif(value) {
+    setParams(value ? { motif: value } : {});
+  }
+
+  const arrows = useMemo(() => (reveal && session ? solutionArrows(session) : []), [reveal, session]);
+  const orientation = puzzle && puzzle.fen.split(' ')[1] === 'b' ? 'black' : 'white';
+  const interactive = !!session && session.status === 'playing' && !session.autoReply;
+
+  return (
+    <div className="page">
+      <h1>Puzzles</h1>
+      <label className="puzzle-panel__filter">
+        <span className="muted">Motif</span>
+        <select value={motif} onChange={(e) => setMotif(e.target.value)}>
+          <option value="">All motifs</option>
+          {MOTIFS.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+      </label>
+      {loading && <p className="muted">Loading…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {!loading && !error && !puzzle && (
+        <div className="card stack">
+          <p className="muted">{motif ? 'No puzzles yet for this motif — analyse more games.' : 'No puzzles yet — analyse more games.'}</p>
+          <Link to="/">Back to the dashboard</Link>
+        </div>
+      )}
+      {!loading && puzzle && session && (
+        <div className="layout-board">
+          <Board fen={session.fen} orientation={orientation} interactive={interactive} arrows={arrows} onMove={onMove} />
+          <div className="card stack">
+            <p className="puzzle-panel__meta muted">
+              Find the best move for {orientation}. Motif: {puzzle.motif}{puzzle.sub ? ` (${puzzle.sub})` : ''}
+            </p>
+            {session.status === 'playing' && <p className="puzzle-panel__status">Your move</p>}
+            {session.status === 'solved' && <p className="puzzle-panel__status puzzle-panel__status--solved">Solved</p>}
+            {session.status === 'failed' && <p className="puzzle-panel__status puzzle-panel__status--failed">Not quite</p>}
+            <div className="row">
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => { setReveal(true); setSession((s) => giveUp(s)); }}
+                disabled={reveal || session.status === 'solved'}
+              >
+                Show solution
+              </button>
+              <button type="button" className="btn btn--primary" onClick={load}>Next</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,8 @@
+.env
+.git
+.superpowers
+.claude
+node_modules
+**/node_modules
+build
+frontend/dist

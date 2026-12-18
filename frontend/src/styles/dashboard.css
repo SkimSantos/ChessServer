@@ -1,0 +1,29 @@
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.filter-bar { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.filter-bar__coverage { margin: 0 0 0 auto; }
+.toggle { display: flex; gap: 4px; }
+.btn.is-active { background: var(--accent); color: #0e1511; }
+.sub { font-size: 0.85rem; color: var(--muted); font-weight: 500; margin: 8px 0 0; }
+.train-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.train-list__type { color: var(--muted); font-variant: small-caps; margin-right: 4px; }
+
+.histogram { display: flex; align-items: flex-end; gap: 4px; height: 120px; }
+.histogram__col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.histogram__bar { width: 100%; background: var(--mistake); border-radius: 3px 3px 0 0; min-height: 1px; }
+.histogram__count, .histogram__label { font-size: 0.7rem; color: var(--muted); }
+
+.eval-graph { width: 100%; height: 100px; cursor: pointer; border-radius: 6px; display: block; }
+.eval-graph__white { fill: #d9d4c8; }
+.eval-graph__black { fill: #3a3d44; }
+.eval-graph__line { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.eval-graph__cursor { stroke: var(--blunder); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+.board-panel__moves { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 6px; max-height: 360px; overflow-y: auto; }
+.move { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text); padding: 2px 4px; cursor: pointer; border-radius: 4px; }
+.move:hover { background: var(--surface-2); }
+.move--current { background: var(--surface-2); outline: 1px solid var(--border); }
+.move--inaccuracy { color: var(--inaccuracy); }
+.move--mistake { color: var(--mistake); }
+.move--blunder { color: var(--blunder); font-weight: 600; }
+.move__tactic { font-size: 0.75rem; }
+.game-note { margin: 0; padding: 6px 10px; border-left: 3px solid var(--border); background: var(--surface-2); text-transform: capitalize; }

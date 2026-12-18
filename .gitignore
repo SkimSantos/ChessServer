@@ -1,0 +1,8 @@
+.env
+build/
+node_modules/
+frontend/dist/
+uploads/
+.superpowers/
+# .claude/ holds tracked plugin files; only the per-user settings stay local.
+.claude/settings.local.json

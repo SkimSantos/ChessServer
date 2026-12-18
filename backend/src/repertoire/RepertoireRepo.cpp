@@ -1,0 +1,390 @@
+#include "repertoire/RepertoireRepo.hpp"
+
+#include <chess.hpp>
+#include <future>
+#include <stdexcept>
+
+#include "settings/Settings.hpp"
+
+using drogon::orm::Result;
+using drogon::orm::Row;
+
+namespace {
+constexpr auto kCommitWait = std::chrono::seconds(30);
+// Plies cached per game: repertoires rarely run past 20 moves; deeper matches fall back to a full replay.
+constexpr size_t kCachedPlies = 40;
+// Bound on cached games (a few KB each); the cache is cleared when it would grow past this.
+constexpr size_t kMaxCachedGames = 5000;
+
+RepNode nodeOf(const Row& r) {
+    RepNode n;
+    n.id = r["id"].as<int64_t>();
+    n.parentId = r["parent_id"].isNull() ? std::nullopt : std::optional<int64_t>(r["parent_id"].as<int64_t>());
+    n.epdBefore = r["epd_before"].as<std::string>();
+    n.san = r["san"].as<std::string>();
+    n.uci = r["uci"].as<std::string>();
+    n.fenAfter = r["fen_after"].as<std::string>();
+    n.isUserMove = r["is_user_move"].as<bool>();
+    n.isMain = r["is_main"].as<bool>();
+    return n;
+}
+
+const char* const kNodeCols = "id, parent_id, epd_before, san, uci, fen_after, is_user_move, is_main";
+
+std::string colorName(char c) { return c == 'w' ? "White" : "Black"; }
+
+struct Assignment {
+    std::optional<int> repertoireId, exitPly;
+};
+
+Assignment computeAssignment(const std::vector<Repertoire>& reps, char userColor, const std::vector<Ply>& plies) {
+    Assignment a;
+    a.repertoireId = selectRepertoire(reps, userColor, plies);
+    if (!a.repertoireId) return a;
+    for (const auto& r : reps) {
+        if (r.id != *a.repertoireId) continue;
+        if (auto d = findDeviation(r, plies)) a.exitPly = d->ply;
+    }
+    return a;
+}
+
+// As above, from a cached prefix: the selected repertoire has the deepest match, so only when it
+// matches the whole of a truncated prefix (no deviation found) can the full game change the answer.
+template <class Opening>
+Assignment computeAssignment(const std::vector<Repertoire>& reps, char userColor, const Opening& opening,
+                             const std::string& pgn) {
+    Assignment a = computeAssignment(reps, userColor, opening.plies);
+    if (a.repertoireId && !a.exitPly && opening.truncated)
+        a = computeAssignment(reps, userColor, parseAndReplay(pgn).plies);
+    return a;
+}
+
+// Runs `body` in one transaction and waits for the commit.
+template <class F>
+void inTransaction(const drogon::orm::DbClientPtr& db, F&& body) {
+    auto committed = std::make_shared<std::promise<bool>>();
+    auto done = committed->get_future();
+    auto trans = db->newTransaction([committed](bool ok) { committed->set_value(ok); });
+    try {
+        body(trans);
+    } catch (...) {
+        trans->rollback();
+        throw;
+    }
+    trans.reset();  // commits
+    if (done.wait_for(kCommitWait) != std::future_status::ready || !done.get())
+        throw std::runtime_error("commit failed");
+}
+
+std::optional<int> optInt(const drogon::orm::Field& f) {
+    return f.isNull() ? std::nullopt : std::optional<int>(f.as<int>());
+}
+}  // namespace
+
+RepertoireRepo::RepertoireRepo(drogon::orm::DbClientPtr db) : db_(std::move(db)) {}
+
+std::shared_ptr<const RepertoireRepo::Opening> RepertoireRepo::openingOf(int64_t gameId, const std::string& pgn) {
+    {
+        std::lock_guard<std::mutex> lock(cacheMu_);
+        auto it = openings_.find(gameId);
+        if (it != openings_.end()) return it->second;
+    }
+    auto replay = replayOpening(pgn, kCachedPlies);  // throws on an illegal move: not cached
+    auto opening = std::make_shared<const Opening>(Opening{std::move(replay.plies), replay.truncated});
+    std::lock_guard<std::mutex> lock(cacheMu_);
+    if (openings_.size() >= kMaxCachedGames) openings_.clear();
+    openings_.emplace(gameId, opening);
+    return opening;
+}
+
+void RepertoireRepo::forgetGamesUnlessFor(const std::string& username) {
+    std::lock_guard<std::mutex> lock(cacheMu_);
+    if (cachedFor_ == username) return;
+    openings_.clear();
+    cachedFor_ = username;
+}
+
+std::vector<Repertoire> RepertoireRepo::all(std::optional<char> color) {
+    std::vector<Repertoire> out;
+    auto reps = color ? db_->execSqlSync("select id, color from repertoires where color = $1 order by id",
+                                         std::string(1, *color))
+                      : db_->execSqlSync("select id, color from repertoires order by id");
+    std::map<int, size_t> index;
+    for (const auto& r : reps) {
+        index[r["id"].as<int>()] = out.size();
+        out.push_back({r["id"].as<int>(), r["color"].as<std::string>()[0], {}});
+    }
+    if (out.empty()) return out;
+    const std::string sel = std::string("select repertoire_id, ") + kNodeCols + " from rep_nodes where repertoire_id in"
+                            " (select id from repertoires";
+    auto nodes = color ? db_->execSqlSync(sel + " where color = $1) order by id", std::string(1, *color))
+                       : db_->execSqlSync(sel + ") order by id");
+    for (const auto& n : nodes) {
+        auto it = index.find(n["repertoire_id"].as<int>());
+        if (it != index.end()) out[it->second].nodes.push_back(nodeOf(n));
+    }
+    return out;
+}
+
+Repertoire RepertoireRepo::load(int repertoireId) {
+    auto info = this->info(repertoireId);
+    if (!info) throw NotFound("repertoire not found");
+    Repertoire rep{repertoireId, info->color, {}};
+    for (const auto& n : db_->execSqlSync(std::string("select ") + kNodeCols +
+                                              " from rep_nodes where repertoire_id = $1 order by id",
+                                          repertoireId))
+        rep.nodes.push_back(nodeOf(n));
+    return rep;
+}
+
+std::vector<RepertoireInfo> RepertoireRepo::list() {
+    std::vector<RepertoireInfo> out;
+    for (const auto& r : db_->execSqlSync("select id, name, color from repertoires order by id"))
+        out.push_back({r["id"].as<int>(), r["name"].as<std::string>(), r["color"].as<std::string>()[0]});
+    return out;
+}
+
+std::optional<RepertoireInfo> RepertoireRepo::info(int id) {
+    auto r = db_->execSqlSync("select id, name, color from repertoires where id = $1", id);
+    if (r.empty()) return std::nullopt;
+    return RepertoireInfo{r[0]["id"].as<int>(), r[0]["name"].as<std::string>(), r[0]["color"].as<std::string>()[0]};
+}
+
+RepertoireInfo RepertoireRepo::create(const std::string& name, char color) {
+    auto r = db_->execSqlSync("insert into repertoires(name, color) values($1, $2) returning id", name,
+                              std::string(1, color));
+    return {r[0]["id"].as<int>(), name, color};
+}
+
+void RepertoireRepo::deleteRepertoire(int id) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    if (db_->execSqlSync("delete from repertoires where id = $1", id).affectedRows() == 0)
+        throw NotFound("repertoire not found");
+}
+
+RepertoireRepo::AddResult RepertoireRepo::addMove(int repertoireId, std::optional<int64_t> parentId,
+                                                  const std::string& uci) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto info = this->info(repertoireId);
+    if (!info) throw NotFound("repertoire not found");
+
+    std::string fen = chess::constants::STARTPOS;
+    if (parentId) {
+        auto p = db_->execSqlSync("select fen_after from rep_nodes where id = $1 and repertoire_id = $2", *parentId,
+                                  repertoireId);
+        if (p.empty()) throw NotFound("parent not found");
+        fen = p[0]["fen_after"].as<std::string>();
+    }
+    chess::Board board(fen);
+    chess::Movelist legal;
+    chess::movegen::legalmoves(legal, board);
+    chess::Move move = chess::Move::NO_MOVE;
+    for (const auto& m : legal)
+        if (chess::uci::moveToUci(m, false) == uci) move = m;
+    if (move == chess::Move::NO_MOVE) throw std::invalid_argument("illegal move");
+
+    std::string epd = epdOf(fen);
+    std::string san = chess::uci::moveToSan(board, move);
+    bool user = (board.sideToMove() == chess::Color::WHITE) == (info->color == 'w');
+    board.makeMove(move);
+
+    auto existing = db_->execSqlSync(std::string("select ") + kNodeCols +
+                                         " from rep_nodes where repertoire_id = $1 and uci = $2 and"
+                                         " parent_id is not distinct from $3::bigint",
+                                     repertoireId, uci, parentId);
+    RepNode node;
+    if (!existing.empty()) {
+        node = nodeOf(existing[0]);
+    } else {
+        bool main = true;
+        if (user) {
+            auto sib = db_->execSqlSync(
+                "select 1 from rep_nodes where repertoire_id = $1 and is_user_move and is_main and"
+                " parent_id is not distinct from $2::bigint",
+                repertoireId, parentId);
+            main = sib.empty();
+        }
+        auto r = db_->execSqlSync(
+            std::string("insert into rep_nodes(repertoire_id, parent_id, epd_before, san, uci, fen_after,"
+                        " is_user_move, is_main) values($1,$2,$3,$4,$5,$6,$7,$8) returning ") +
+                kNodeCols,
+            repertoireId, parentId, epd, san, uci, board.getFen(), user, main);
+        node = nodeOf(r[0]);
+    }
+
+    AddResult result{node, std::nullopt};
+    if (user) {
+        if (auto other = conflictingMain(all(info->color), repertoireId, epd, uci))
+            result.warning = "Another " + colorName(info->color) + " repertoire plays " + *other + " here";
+    }
+    return result;
+}
+
+void RepertoireRepo::deleteNode(int repertoireId, int64_t nodeId) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto n = db_->execSqlSync(
+        "select parent_id, is_user_move, is_main from rep_nodes where id = $1 and repertoire_id = $2", nodeId,
+        repertoireId);
+    if (n.empty()) throw NotFound("node not found");
+    bool promote = n[0]["is_user_move"].as<bool>() && n[0]["is_main"].as<bool>();
+    std::optional<int64_t> parent =
+        n[0]["parent_id"].isNull() ? std::nullopt : std::optional<int64_t>(n[0]["parent_id"].as<int64_t>());
+    inTransaction(db_, [&](const auto& t) {
+        t->execSqlSync("delete from rep_nodes where id = $1", nodeId);
+        if (promote)
+            t->execSqlSync(
+                "update rep_nodes set is_main = true where id = (select min(id) from rep_nodes where"
+                " repertoire_id = $1 and is_user_move and parent_id is not distinct from $2::bigint)",
+                repertoireId, parent);
+    });
+}
+
+void RepertoireRepo::setMain(int repertoireId, int64_t nodeId) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto r = db_->execSqlSync(
+        "select parent_id, is_user_move from rep_nodes where id = $1 and repertoire_id = $2", nodeId, repertoireId);
+    if (r.empty()) throw NotFound("node not found");
+    if (!r[0]["is_user_move"].as<bool>()) throw std::invalid_argument("only your own moves can be main");
+    std::optional<int64_t> parent =
+        r[0]["parent_id"].isNull() ? std::nullopt : std::optional<int64_t>(r[0]["parent_id"].as<int64_t>());
+    inTransaction(db_, [&](const auto& t) {
+        t->execSqlSync(
+            "update rep_nodes set is_main = false where repertoire_id = $1 and is_user_move and"
+            " parent_id is not distinct from $2::bigint",
+            repertoireId, parent);
+        t->execSqlSync("update rep_nodes set is_main = true where id = $1", nodeId);
+    });
+}
+
+std::map<int64_t, DrillState> RepertoireRepo::drillStates(int repertoireId) {
+    std::map<int64_t, DrillState> out;
+    auto rows = db_->execSqlSync(
+        "select d.node_id, d.box, extract(epoch from d.due_at)::bigint as due, d.attempts, d.failures"
+        " from drill_state d join rep_nodes n on n.id = d.node_id where n.repertoire_id = $1",
+        repertoireId);
+    for (const auto& r : rows)
+        out[r["node_id"].as<int64_t>()] = {r["box"].as<int>(),
+                                           std::chrono::sys_seconds(std::chrono::seconds(r["due"].as<int64_t>())),
+                                           r["attempts"].as<int>(), r["failures"].as<int>()};
+    return out;
+}
+
+std::vector<RepNode> RepertoireRepo::nextLine(int repertoireId) {
+    Repertoire rep = load(repertoireId);
+    auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    return pickLine(rep, drillStates(repertoireId), now);
+}
+
+void RepertoireRepo::answer(int repertoireId, int64_t nodeId, bool correct) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);  // read-modify-write of drill_state
+    auto n = db_->execSqlSync("select is_user_move from rep_nodes where id = $1 and repertoire_id = $2", nodeId,
+                              repertoireId);
+    if (n.empty()) throw NotFound("node not found");
+    if (!n[0]["is_user_move"].as<bool>()) throw std::invalid_argument("not a user move");
+    auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+    DrillState st = initialDrillState(now);
+    auto cur = db_->execSqlSync(
+        "select box, extract(epoch from due_at)::bigint as due, attempts, failures from drill_state where node_id = $1",
+        nodeId);
+    if (!cur.empty())
+        st = {cur[0]["box"].as<int>(), std::chrono::sys_seconds(std::chrono::seconds(cur[0]["due"].as<int64_t>())),
+              cur[0]["attempts"].as<int>(), cur[0]["failures"].as<int>()};
+    st = applyAnswer(st, correct, now);
+    db_->execSqlSync(
+        "insert into drill_state(node_id, box, due_at, attempts, failures) values($1,$2,to_timestamp($3),$4,$5)"
+        " on conflict (node_id) do update set box = excluded.box, due_at = excluded.due_at,"
+        " attempts = excluded.attempts, failures = excluded.failures",
+        nodeId, st.box, static_cast<double>(st.dueAt.time_since_epoch().count()), st.attempts, st.failures);
+}
+
+void RepertoireRepo::assignGame(int64_t gameId) {
+    // Same lock as reassignAll: compute and write must not interleave with a bulk pass that used a
+    // different repertoire snapshot, or the older snapshot could commit last.
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto g = db_->execSqlSync("select user_color, pgn from games where id = $1", gameId);
+    if (g.empty()) return;
+    char color = g[0]["user_color"].as<std::string>()[0];
+    auto reps = all(color);
+    Assignment a;
+    try {
+        const auto pgn = g[0]["pgn"].as<std::string>();
+        a = computeAssignment(reps, color, *openingOf(gameId, pgn), pgn);
+    } catch (const std::exception&) {
+        // unreadable PGN: no repertoire
+    }
+    db_->execSqlSync("update games set repertoire_id = $2, rep_exit_ply = $3 where id = $1", gameId, a.repertoireId,
+                     a.exitPly);
+}
+
+void RepertoireRepo::reassignAll() {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto name = currentUsername(db_);
+    if (!name) return;
+    forgetGamesUnlessFor(*name);
+    auto reps = all();
+    auto games = db_->execSqlSync(
+        "select id, user_color, pgn, repertoire_id, rep_exit_ply from games"
+        " where username = $1 and status = 'analyzed'",
+        *name);
+    struct Change {
+        int64_t id;
+        Assignment a;
+    };
+    std::vector<Change> changes;
+    for (const auto& g : games) {
+        char color = g["user_color"].as<std::string>()[0];
+        int64_t id = g["id"].as<int64_t>();
+        Assignment a;
+        try {
+            const auto pgn = g["pgn"].as<std::string>();
+            a = computeAssignment(reps, color, *openingOf(id, pgn), pgn);
+        } catch (const std::exception&) {
+            // unreadable PGN: no repertoire
+        }
+        if (a.repertoireId != optInt(g["repertoire_id"]) || a.exitPly != optInt(g["rep_exit_ply"]))
+            changes.push_back({id, a});
+    }
+    if (changes.empty()) return;
+    inTransaction(db_, [&](const auto& t) {
+        for (const auto& c : changes)
+            t->execSqlSync("update games set repertoire_id = $2, rep_exit_ply = $3 where id = $1", c.id,
+                           c.a.repertoireId, c.a.exitPly);
+    });
+}
+
+std::pair<std::vector<CheckGame>, CheckSummary> RepertoireRepo::check(int repertoireId) {
+    Repertoire rep = load(repertoireId);
+    auto name = currentUsername(db_);
+    if (!name) return {};
+    forgetGamesUnlessFor(*name);
+    auto rows = db_->execSqlSync(
+        "select id, chesscom_url, pgn, opening_family,"
+        " to_char(end_time at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as end_iso"
+        " from games where repertoire_id = $1 and rep_exit_ply is not null and username = $2"
+        " and end_time >= now() - interval '365 days' order by end_time desc, id desc",
+        repertoireId, *name);
+    std::pair<std::vector<CheckGame>, CheckSummary> out;
+    std::map<std::pair<int, std::string>, int> counts;
+    for (const auto& g : rows) {
+        std::optional<Deviation> d;
+        try {
+            const auto pgn = g["pgn"].as<std::string>();
+            auto opening = openingOf(g["id"].as<int64_t>(), pgn);
+            d = findDeviation(rep, opening->plies);
+            if (!d && opening->truncated) d = findDeviation(rep, parseAndReplay(pgn).plies);
+        } catch (const std::exception&) {
+            continue;
+        }
+        if (!d) continue;
+        out.first.push_back({g["id"].as<int64_t>(), g["chesscom_url"].as<std::string>(),
+                             g["end_iso"].as<std::string>(), *d});
+        if (d->kind == DeviationKind::EndOfRepertoire) continue;
+        (d->kind == DeviationKind::UserDeviated ? out.second.userDeviations : out.second.opponentNew)++;
+        std::string family = g["opening_family"].isNull() ? "Unknown" : g["opening_family"].as<std::string>();
+        ++counts[{d->ply, family}];
+    }
+    for (const auto& [key, count] : counts)
+        if (!out.second.mostCommon || count > out.second.mostCommon->count)
+            out.second.mostCommon = CheckSummary::Common{key.first, key.second, count};
+    return out;
+}

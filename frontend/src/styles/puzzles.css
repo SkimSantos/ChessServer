@@ -1,0 +1,6 @@
+.puzzle-panel__status { margin: 0; font-weight: 600; }
+.puzzle-panel__status--solved { color: var(--good); }
+.puzzle-panel__status--failed { color: var(--blunder); }
+.puzzle-panel__meta { margin: 0; }
+.puzzle-panel__filter { display: flex; align-items: center; gap: 8px; }
+.puzzle-panel__filter select { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }

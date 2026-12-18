@@ -1,0 +1,20 @@
+.rep-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.rep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rep-list__item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
+.rep-list__item:first-child { border-top: 0; }
+.rep-list__name { font-weight: 600; flex: 1; min-width: 120px; }
+.rep-list__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rep-list__actions .btn { text-decoration: none; }
+.rep-banner { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--inaccuracy); color: var(--inaccuracy); }
+.rep-hint { margin: 0; }
+.rep-tree, .rep-tree__children { list-style: none; margin: 0; padding: 0; }
+.rep-tree { max-height: 420px; overflow-y: auto; }
+.rep-tree__node { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 3px 8px; border-radius: 4px; cursor: pointer; font: inherit; }
+.rep-tree__node:hover { background: var(--surface-2); }
+.rep-tree__node--main { font-weight: 700; }
+.rep-tree__node--selected { background: var(--surface-2); outline: 1px solid var(--accent); }
+.rep-tree__box { font-size: 0.8rem; font-weight: 400; }
+.drill-status { margin: 0; font-weight: 600; }
+.drill-status--wrong { color: var(--blunder); }
+.drill-status--done { color: var(--good); }
+.check-summary { margin: 0; }
