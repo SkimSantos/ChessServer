@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, answer, continueAfterCorrection, start } from './drillSession.js';
+import { advance, answer, continueAfterCorrection, retry, start } from './drillSession.js';
 
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 const BLACK_LINE = [
@@ -75,5 +75,20 @@ describe('drillSession', () => {
     const s = continueAfterCorrection(wrong, { auto: false });
     expect(s.status).toBe('opponent');
     expect(advance(s).status).toBe('done');
+  });
+
+  it('retry restores the position and marks later answers as retries', () => {
+    const wrong = answer(start(BLACK_LINE), 'e7e5').state;
+    const again = retry(wrong);
+    expect(again.status).toBe('awaiting');
+    expect(again.correction).toBeUndefined();
+    expect(again.fen).toBe(wrong.fen);
+    const second = answer(again, 'd7d5');
+    expect(second.result).toEqual({ nodeId: 2, correct: false, retry: true });
+    expect(second.state.status).toBe('showing');
+    const right = answer(retry(second.state), 'c7c6');
+    expect(right.result).toEqual({ nodeId: 2, correct: true, retry: true });
+    expect(right.state.status).toBe('done');
+    expect(retry(right.state)).toBe(right.state);
   });
 });

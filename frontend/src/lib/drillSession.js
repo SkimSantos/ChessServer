@@ -35,15 +35,18 @@ export function start(line, { auto = true } = {}) {
 export function answer(state, uci, { auto = true } = {}) {
   if (state.status !== 'awaiting') return { state, result: null };
   const node = state.line[state.index];
+  // Only the first answer at a node counts; later ones (after retry) are flagged so callers skip recording.
+  const isRetry = state.retryIndex === state.index;
+  const tag = isRetry ? { retry: true } : {};
   if (uci !== node.uci) {
     const { from, to } = fromUci(node.uci);
     return {
-      state: { ...state, status: 'showing', correction: { from, to } },
-      result: { nodeId: node.id, correct: false },
+      state: { ...state, status: 'showing', correction: { from, to }, retryIndex: state.index },
+      result: { nodeId: node.id, correct: false, ...tag },
     };
   }
   const next = settle({ ...state, fen: play(state.fen, node.uci), index: state.index + 1 }, auto);
-  return { state: next, result: { nodeId: node.id, correct: true } };
+  return { state: next, result: { nodeId: node.id, correct: true, ...tag } };
 }
 
 export function continueAfterCorrection(state, { auto = true } = {}) {
@@ -51,4 +54,11 @@ export function continueAfterCorrection(state, { auto = true } = {}) {
   const { correction, ...rest } = state;
   const node = state.line[state.index];
   return settle({ ...rest, fen: play(state.fen, node.uci), index: state.index + 1 }, auto);
+}
+
+// Back to the same position after a wrong answer, to try again.
+export function retry(state) {
+  if (state.status !== 'showing') return state;
+  const { correction, ...rest } = state;
+  return { ...rest, status: 'awaiting' };
 }

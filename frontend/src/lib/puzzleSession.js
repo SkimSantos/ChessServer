@@ -17,7 +17,7 @@ export function start(puzzle) {
 
 export function userMove(state, uci) {
   if (state.status !== 'playing' || state.autoReply) return state;
-  if (uci !== state.solution[state.index]) return { ...state, status: 'failed' };
+  if (uci !== state.solution[state.index]) return { ...state, status: 'failed', missed: true };
   const fen = play(state.fen, uci);
   const index = state.index + 1;
   if (index >= state.solution.length) return { ...state, fen, index, status: 'solved' };
@@ -31,7 +31,17 @@ export function applyAutoReply(state) {
 }
 
 export function giveUp(state) {
-  return state.status === 'playing' ? { ...state, status: 'failed' } : state;
+  return state.status === 'playing' || canRetry(state) ? { ...state, status: 'failed', missed: false, gaveUp: true } : state;
+}
+
+// A wrong move (not giving up) can be retried from the same position.
+export function canRetry(state) {
+  return state.status === 'failed' && state.missed === true;
+}
+
+export function retry(state) {
+  if (!canRetry(state)) return state;
+  return { ...state, status: 'playing', missed: false, retried: true };
 }
 
 // Arrows for the remaining solution moves; user moves in the accent colour.

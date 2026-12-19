@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAutoReply, giveUp, solutionArrows, start, userMove } from './puzzleSession.js';
+import { applyAutoReply, canRetry, giveUp, retry, solutionArrows, start, userMove } from './puzzleSession.js';
 
 const FORK = { fen: 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', solution: ['b5c7', 'e8d7', 'c7a8'] };
 
@@ -45,5 +45,25 @@ describe('puzzleSession', () => {
     expect(solutionArrows(s)).toEqual([{ from: 'c7', to: 'a8', color: '#4f9d69' }]);
     expect(giveUp(s).status).toBe('failed');
     expect(solutionArrows(start(FORK)).map((a) => a.color)).toEqual(['#4f9d69', '#9aa1ab', '#4f9d69']);
+  });
+
+  it('retry after a wrong move resumes at the same position and remembers it', () => {
+    const failed = userMove(applyAutoReply(userMove(start(FORK), 'b5c7')), 'c7e6');
+    expect(failed.status).toBe('failed');
+    expect(canRetry(failed)).toBe(true);
+    const again = retry(failed);
+    expect(again.status).toBe('playing');
+    expect(again.fen).toBe(failed.fen);
+    expect(again.index).toBe(2);
+    const solved = userMove(again, 'c7a8');
+    expect(solved.status).toBe('solved');
+    expect(solved.retried).toBe(true);
+  });
+
+  it('no retry after giving up or solving', () => {
+    const gaveUp = giveUp(start(FORK));
+    expect(canRetry(gaveUp)).toBe(false);
+    expect(retry(gaveUp)).toBe(gaveUp);
+    expect(canRetry(start(FORK))).toBe(false);
   });
 });

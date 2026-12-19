@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiGet, apiPost } from '../api.js';
 import Board from '../components/Board.jsx';
-import { advance, answer, continueAfterCorrection, start } from '../lib/drillSession.js';
+import EvalPanel from '../components/EvalPanel.jsx';
+import MoveList from '../components/MoveList.jsx';
+import { advance, answer, continueAfterCorrection, retry, start } from '../lib/drillSession.js';
 
 const OPPONENT_DELAY_MS = 400;
 const CORRECTION_COLOR = '#e05252';
@@ -15,6 +17,7 @@ export default function Drill() {
   const [error, setError] = useState('');
   const [color, setColor] = useState('w');
   const [posting, setPosting] = useState(false);
+  const [reveal, setReveal] = useState(false);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -57,6 +60,7 @@ export default function Drill() {
     const { state, result } = answer(session, uci, { auto: false });
     if (!result) return false;
     setSession(state);
+    if (result.retry) return result.correct;  // only the first answer is recorded
     setPosting(true);
     apiPost(`/api/repertoires/${id}/drill/answer`, result)
       .catch((err) => setError(err.message))
@@ -64,7 +68,10 @@ export default function Drill() {
     return result.correct;
   }
 
-  const arrows = session && session.correction
+  // A new position hides the answer again.
+  useEffect(() => { setReveal(false); }, [status, index]);
+
+  const arrows = reveal && session && session.correction
     ? [{ from: session.correction.from, to: session.correction.to, color: CORRECTION_COLOR }]
     : [];
 
@@ -89,12 +96,20 @@ export default function Drill() {
             onMove={onMove}
           />
           <div className="card stack">
-            {session.status === 'awaiting' && <p className="drill-status">Your move</p>}
+            <EvalPanel fen={session.fen} />
+            <MoveList sans={session.line.slice(0, session.index).map((n) => n.san)} emptyText="The line starts from the initial position." />
+            {session.status === 'awaiting' && <p className="drill-status">{session.retryIndex === session.index ? 'Try again' : 'Your move'}</p>}
             {session.status === 'opponent' && <p className="drill-status muted">Opponent plays…</p>}
             {session.status === 'showing' && (
               <>
-                <p className="drill-status drill-status--wrong">Not the repertoire move. The arrow shows the right one.</p>
-                <button type="button" className="btn btn--secondary" onClick={() => setSession((s) => continueAfterCorrection(s, { auto: false }))}>Continue</button>
+                <p className="drill-status drill-status--wrong">
+                  {reveal ? 'The arrow shows the repertoire move.' : 'Not the repertoire move.'}
+                </p>
+                <div className="row">
+                  <button type="button" className="btn btn--primary" onClick={() => setSession((s) => retry(s))}>Retry</button>
+                  {!reveal && <button type="button" className="btn btn--secondary" onClick={() => setReveal(true)}>Show answer</button>}
+                  <button type="button" className="btn btn--secondary" onClick={() => setSession((s) => continueAfterCorrection(s, { auto: false }))}>Continue</button>
+                </div>
               </>
             )}
             {session.status === 'done' && (

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiGet, apiPost } from '../api.js';
+import { Chess } from 'chess.js';
 import Board from '../components/Board.jsx';
-import { applyAutoReply, giveUp, solutionArrows, start, userMove } from '../lib/puzzleSession.js';
+import EvalPanel from '../components/EvalPanel.jsx';
+import MoveList from '../components/MoveList.jsx';
+import { applyAutoReply, canRetry, giveUp, retry, solutionArrows, start, userMove } from '../lib/puzzleSession.js';
+import { fromUci } from '../lib/uci.js';
 
 const MOTIFS = ['mate', 'fork', 'pin', 'skewer', 'discovered', 'hanging', 'other'];
 const REPLY_DELAY_MS = 400;
@@ -15,6 +19,7 @@ export default function Puzzles() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reveal, setReveal] = useState(false);
+  const [gameSans, setGameSans] = useState([]);
   const recorded = useRef(false);
   const requestId = useRef(0);
 
@@ -31,6 +36,17 @@ export default function Puzzles() {
       recorded.current = false;
       setPuzzle(p);
       setSession(p ? start(p) : null);
+      setGameSans([]);
+      if (p) {
+        // The game's moves before the puzzle; the panel works without them if this fails.
+        apiGet(`/api/games/${p.gameId}`)
+          .then((g) => {
+            if (id !== requestId.current) return;
+            const moves = (g && g.moves) || [];
+            setGameSans(moves.filter((m) => m.ply < p.ply).sort((a, b) => a.ply - b.ply).map((m) => m.san));
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       if (id !== requestId.current) return;
       setError(err.message);
@@ -69,6 +85,19 @@ export default function Puzzles() {
     setParams(value ? { motif: value } : {});
   }
 
+  // SAN of the solution moves played so far.
+  const solutionSans = useMemo(() => {
+    if (!puzzle || !session) return [];
+    const chess = new Chess(puzzle.fen);
+    const sans = [];
+    try {
+      for (let i = 0; i < session.index; i += 1) sans.push(chess.move(fromUci(session.solution[i])).san);
+    } catch {
+      // stop at an unplayable move
+    }
+    return sans;
+  }, [puzzle, session]);
+
   const arrows = useMemo(() => (reveal && session ? solutionArrows(session) : []), [reveal, session]);
   const orientation = puzzle && puzzle.fen.split(' ')[1] === 'b' ? 'black' : 'white';
   const interactive = !!session && session.status === 'playing' && !session.autoReply;
@@ -99,9 +128,21 @@ export default function Puzzles() {
               Find the best move for {orientation}. Motif: {puzzle.motif}{puzzle.sub ? ` (${puzzle.sub})` : ''}
             </p>
             {session.status === 'playing' && <p className="puzzle-panel__status">Your move</p>}
-            {session.status === 'solved' && <p className="puzzle-panel__status puzzle-panel__status--solved">Solved</p>}
+            <EvalPanel fen={session.fen} />
+            <MoveList
+              sans={[...gameSans, ...solutionSans]}
+              firstPly={puzzle.ply - gameSans.length}
+              highlightFrom={gameSans.length}
+              emptyText="Loading the game moves…"
+            />
+            {session.status === 'solved' && (
+              <p className="puzzle-panel__status puzzle-panel__status--solved">{session.retried ? 'Solved on retry' : 'Solved'}</p>
+            )}
             {session.status === 'failed' && <p className="puzzle-panel__status puzzle-panel__status--failed">Not quite</p>}
             <div className="row">
+              {canRetry(session) && (
+                <button type="button" className="btn btn--primary" onClick={() => setSession((s) => retry(s))}>Retry</button>
+              )}
               <button
                 type="button"
                 className="btn btn--secondary"

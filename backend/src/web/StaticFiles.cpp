@@ -32,6 +32,9 @@ drogon::HttpResponsePtr indexResponse(const std::string& publicDir) {
 
 void registerStaticFiles(const std::string& publicDir) {
     drogon::app().setDocumentRoot(publicDir);
+    // Drogon's default allow-list plus wasm (the in-browser Stockfish engine).
+    drogon::app().setFileTypes({"html", "js", "css", "xml", "xsl", "txt", "svg", "ttf", "otf", "woff2", "woff",
+                                "eot", "png", "jpg", "jpeg", "gif", "bmp", "ico", "icns", "wasm"});
     drogon::app().registerPreRoutingAdvice([publicDir](const drogon::HttpRequestPtr& req,
                                                        drogon::AdviceCallback&& cb,
                                                        drogon::AdviceChainCallback&& chain) {
