@@ -245,3 +245,102 @@ TEST(RepertoireRepo, DeviationBeyondCachedPrefix) {
     EXPECT_EQ(check.first[0].deviation.ply, 61);
     EXPECT_EQ(check.first[0].deviation.kind, DeviationKind::UserDeviated);
 }
+
+namespace {
+// Analysed game with one moves row per uci; `grades` maps ply -> {grade, best_uci}.
+long long analysedGame(Fix& f, const std::vector<std::string>& ucis, char color, const std::string& family,
+                       std::map<int, std::pair<std::string, std::string>> grades = {}) {
+    static int seq = 0;
+    auto id = f.db
+                  ->execSqlSync(
+                      "insert into games(username, chesscom_url, pgn, user_color, white, black, result, end_time,"
+                      " status, opening_family) values('hero',$1,'',$2,'a','b','W', now(), 'analyzed', $3)"
+                      " returning id",
+                      "gen" + std::to_string(++seq), std::string(1, color), family)[0][0]
+                  .as<long long>();
+    for (size_t i = 0; i < ucis.size(); ++i) {
+        int ply = static_cast<int>(i) + 1;
+        auto g = grades.count(ply) ? grades[ply] : std::make_pair(std::string("ok"), std::string());
+        f.db->execSqlSync(
+            "insert into moves(game_id, ply, san, uci, fen_before, grade, best_uci)"
+            " values($1,$2,'x',$3,'x',$4,nullif($5,''))",
+            id, ply, ucis[i], g.first, g.second);
+    }
+    return id;
+}
+
+std::vector<std::string> mainUcis(const Repertoire& rep) {
+    std::vector<std::string> out;
+    std::optional<int64_t> parent;
+    for (bool found = true; found;) {
+        found = false;
+        for (const auto& n : rep.nodes)
+            if (n.parentId == parent && n.isMain) {
+                out.push_back(n.uci);
+                parent = n.id;
+                found = true;
+                break;
+            }
+    }
+    return out;
+}
+}  // namespace
+
+TEST(RepertoireRepo, GenerateByColour) {
+    Fix f;
+    if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    f.db->execSqlSync("insert into settings(key, value) values('username', 'hero')");
+    analysedGame(f, {"e2e4", "e7e5", "g1f3", "b8c6"}, 'w', "Italian");
+    analysedGame(f, {"e2e4", "e7e5", "g1f3", "b8c6"}, 'w', "Italian", {{3, {"mistake", "f1c4"}}});
+    f.game("1. e4 e5", 'w', "hero", "pending");
+    auto res = f.repo->generate(false, Threshold::Mistake);
+    EXPECT_EQ(res.pendingGames, 1);
+    ASSERT_EQ(res.created.size(), 1u);  // no black games: no empty repertoire
+    EXPECT_EQ(res.created[0].first.name, "Auto: White");
+    EXPECT_TRUE(res.created[0].first.generated);
+    EXPECT_EQ(res.created[0].second, 3);
+    auto rep = f.repo->load(res.created[0].first.id);
+    EXPECT_EQ(mainUcis(rep), (std::vector<std::string>{"e2e4", "e7e5", "f1c4"}));
+}
+
+TEST(RepertoireRepo, RegenerateReplacesOnlyGenerated) {
+    Fix f;
+    if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    f.db->execSqlSync("insert into settings(key, value) values('username', 'hero')");
+    int manual = f.rep("Auto: White", 'w');
+    analysedGame(f, {"d2d4", "d7d5"}, 'w', "QG");
+    analysedGame(f, {"d2d4", "d7d5"}, 'w', "QG");
+    auto first = f.repo->generate(false, Threshold::Mistake);
+    auto second = f.repo->generate(false, Threshold::Mistake);
+    ASSERT_EQ(second.created.size(), 1u);
+    EXPECT_NE(second.created[0].first.id, first.created[0].first.id);
+    int autoCount = 0;
+    bool manualKept = false;
+    for (const auto& r : f.repo->list()) {
+        if (r.id == manual) manualKept = !r.generated;
+        if (r.generated) ++autoCount;
+    }
+    EXPECT_TRUE(manualKept);
+    EXPECT_EQ(autoCount, 1);
+}
+
+TEST(RepertoireRepo, GenerateByFamily) {
+    Fix f;
+    if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    f.db->execSqlSync("insert into settings(key, value) values('username', 'hero')");
+    analysedGame(f, {"e2e4", "c7c6"}, 'b', "Caro-Kann Defense");
+    analysedGame(f, {"e2e4", "c7c6"}, 'b', "Caro-Kann Defense");
+    analysedGame(f, {"d2d4", "d7d5"}, 'b', "Queen's Gambit");  // one game: skipped
+    analysedGame(f, {"e2e4", "e7e5"}, 'b', "Unknown");
+    analysedGame(f, {"e2e4", "e7e5"}, 'b', "Unknown");
+    auto res = f.repo->generate(true, Threshold::Mistake);
+    ASSERT_EQ(res.created.size(), 1u);
+    EXPECT_EQ(res.created[0].first.name, "Auto: Caro-Kann Defense (Black)");
+    EXPECT_EQ(res.created[0].first.color, 'b');
+}
+
+TEST(RepertoireRepo, GenerateNeedsUsername) {
+    Fix f;
+    if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    EXPECT_THROW(f.repo->generate(false, Threshold::Mistake), std::invalid_argument);
+}

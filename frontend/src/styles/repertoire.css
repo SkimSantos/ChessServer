@@ -3,6 +3,8 @@
 .rep-list__item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--border); }
 .rep-list__item:first-child { border-top: 0; }
 .rep-list__name { font-weight: 600; flex: 1; min-width: 120px; }
+.rep-tag { margin-left: 8px; padding: 1px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: 400; background: var(--surface-2); border: 1px solid var(--border); }
+.rep-gen__result { margin: 0; flex-basis: 100%; }
 .rep-list__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .rep-list__actions .btn { text-decoration: none; }
 .rep-banner { margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--inaccuracy); color: var(--inaccuracy); }

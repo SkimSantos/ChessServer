@@ -23,7 +23,7 @@ TEST(Migrations, Idempotent) {
     runMigrations(db, MIGRATIONS_DIR);
     EXPECT_NO_THROW(runMigrations(db, MIGRATIONS_DIR));
     auto r = db->execSqlSync("select count(*) from schema_migrations");
-    EXPECT_EQ(r[0][0].as<int>(), 1);
+    EXPECT_EQ(r[0][0].as<int>(), 2);  // one row per sql/NNN_*.sql file
 }
 
 TEST(Migrations, CascadesOnRepertoireDelete) {

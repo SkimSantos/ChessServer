@@ -59,6 +59,7 @@ Json::Value infoJson(const RepertoireInfo& r) {
     o["id"] = r.id;
     o["name"] = r.name;
     o["color"] = std::string(1, r.color);
+    o["generated"] = r.generated;
     return o;
 }
 
@@ -136,6 +137,40 @@ void registerRepertoireRoutes(std::shared_ptr<RepertoireRepo> repo) {
             if (color != "w" && color != "b") return cb(jsonError("color must be w or b", drogon::k400BadRequest));
             try {
                 cb(HttpResponse::newHttpJsonResponse(infoJson(repo->create(name, color[0]))));
+            } catch (const std::exception&) {
+                cb(jsonError("query failed", drogon::k500InternalServerError));
+            }
+        },
+        {drogon::Post});
+
+    // Body {mode: "color"|"family", threshold: "mistake"|"inaccuracy"}, both optional.
+    drogon::app().registerHandler(
+        "/api/repertoires/generate",
+        [repo](const HttpRequestPtr& req, Callback&& cb) {
+            auto json = req->getJsonObject();
+            std::string mode = "color", threshold = "mistake";
+            if (json && json->isObject()) {
+                if ((*json)["mode"].isString()) mode = (*json)["mode"].asString();
+                if ((*json)["threshold"].isString()) threshold = (*json)["threshold"].asString();
+            }
+            if (mode != "color" && mode != "family")
+                return cb(jsonError("mode must be color or family", drogon::k400BadRequest));
+            if (threshold != "mistake" && threshold != "inaccuracy")
+                return cb(jsonError("threshold must be mistake or inaccuracy", drogon::k400BadRequest));
+            try {
+                auto res = repo->generate(mode == "family",
+                                          threshold == "mistake" ? Threshold::Mistake : Threshold::Inaccuracy);
+                Json::Value body;
+                body["created"] = Json::Value(Json::arrayValue);
+                for (const auto& [info, nodes] : res.created) {
+                    Json::Value o = infoJson(info);
+                    o["nodes"] = nodes;
+                    body["created"].append(o);
+                }
+                body["pendingGames"] = res.pendingGames;
+                cb(HttpResponse::newHttpJsonResponse(body));
+            } catch (const std::invalid_argument& e) {
+                cb(jsonError(e.what(), drogon::k400BadRequest));
             } catch (const std::exception&) {
                 cb(jsonError("query failed", drogon::k500InternalServerError));
             }

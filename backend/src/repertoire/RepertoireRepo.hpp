@@ -13,11 +13,13 @@
 #include <vector>
 
 #include "repertoire/Repertoire.hpp"
+#include "repertoire/RepertoireGenerator.hpp"
 
 struct RepertoireInfo {
     int id;
     std::string name;
     char color;
+    bool generated = false;  // made by generate(); regeneration may replace it
 };
 
 struct CheckGame {
@@ -74,6 +76,16 @@ class RepertoireRepo {
     std::vector<RepNode> nextLine(int repertoireId);
     // Throws NotFound for an unknown node, std::invalid_argument for a non-user move.
     void answer(int repertoireId, int64_t nodeId, bool correct);
+
+    struct GenerateResult {
+        std::vector<std::pair<RepertoireInfo, int>> created;  // repertoire, node count
+        int pendingGames = 0;  // games of the username not yet analysed
+    };
+    // Builds repertoires from the username's analysed games (see generateTree): one per colour, or
+    // one per (opening family, colour) when byFamily. Each replaces the generated repertoire of the
+    // same name; hand-made ones are never touched. One transaction, then reassignAll().
+    // Throws std::invalid_argument when no username is set.
+    GenerateResult generate(bool byFamily, Threshold threshold);
 
     void assignGame(int64_t gameId);  // sets games.repertoire_id, rep_exit_ply
     void reassignAll();               // all analysed games of the current username, one transaction

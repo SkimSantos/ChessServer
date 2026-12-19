@@ -139,15 +139,17 @@ Repertoire RepertoireRepo::load(int repertoireId) {
 
 std::vector<RepertoireInfo> RepertoireRepo::list() {
     std::vector<RepertoireInfo> out;
-    for (const auto& r : db_->execSqlSync("select id, name, color from repertoires order by id"))
-        out.push_back({r["id"].as<int>(), r["name"].as<std::string>(), r["color"].as<std::string>()[0]});
+    for (const auto& r : db_->execSqlSync("select id, name, color, generated from repertoires order by id"))
+        out.push_back({r["id"].as<int>(), r["name"].as<std::string>(), r["color"].as<std::string>()[0],
+                       r["generated"].as<bool>()});
     return out;
 }
 
 std::optional<RepertoireInfo> RepertoireRepo::info(int id) {
-    auto r = db_->execSqlSync("select id, name, color from repertoires where id = $1", id);
+    auto r = db_->execSqlSync("select id, name, color, generated from repertoires where id = $1", id);
     if (r.empty()) return std::nullopt;
-    return RepertoireInfo{r[0]["id"].as<int>(), r[0]["name"].as<std::string>(), r[0]["color"].as<std::string>()[0]};
+    return RepertoireInfo{r[0]["id"].as<int>(), r[0]["name"].as<std::string>(), r[0]["color"].as<std::string>()[0],
+                          r[0]["generated"].as<bool>()};
 }
 
 RepertoireInfo RepertoireRepo::create(const std::string& name, char color) {
@@ -295,6 +297,85 @@ void RepertoireRepo::answer(int repertoireId, int64_t nodeId, bool correct) {
         " on conflict (node_id) do update set box = excluded.box, due_at = excluded.due_at,"
         " attempts = excluded.attempts, failures = excluded.failures",
         nodeId, st.box, static_cast<double>(st.dueAt.time_since_epoch().count()), st.attempts, st.failures);
+}
+
+RepertoireRepo::GenerateResult RepertoireRepo::generate(bool byFamily, Threshold threshold) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);
+    auto name = currentUsername(db_);
+    if (!name) throw std::invalid_argument("set your chess.com username first");
+
+    // Opening plies of every analysed game, grouped by (colour, family or "").
+    auto rows = db_->execSqlSync(
+        "select g.id, g.user_color, coalesce(g.opening_family, '') as family,"
+        " extract(epoch from g.end_time)::bigint as t, m.ply, m.uci,"
+        " coalesce(m.grade, '') as grade, coalesce(m.best_uci, '') as best"
+        " from games g join moves m on m.game_id = g.id"
+        " where g.username = $1 and g.status = 'analyzed' and m.ply <= 20 order by g.id, m.ply",
+        *name);
+    std::map<std::pair<char, std::string>, std::vector<GenGame>> groups;
+    int64_t lastGame = -1;
+    GenGame* current = nullptr;
+    for (const auto& r : rows) {
+        int64_t id = r["id"].as<int64_t>();
+        if (id != lastGame) {
+            lastGame = id;
+            std::string family = byFamily ? r["family"].as<std::string>() : "";
+            if (byFamily && (family.empty() || family == "Unknown")) {
+                current = nullptr;
+                continue;
+            }
+            auto& g = groups[{r["user_color"].as<std::string>()[0], family}];
+            g.push_back({r["t"].as<int64_t>(), {}});
+            current = &g.back();
+        }
+        if (!current || r["ply"].as<int>() != static_cast<int>(current->plies.size()) + 1) continue;  // gap: keep the prefix
+        current->plies.push_back(
+            {r["uci"].as<std::string>(), r["grade"].as<std::string>(), r["best"].as<std::string>()});
+    }
+
+    struct Tree {
+        std::string name;
+        char color;
+        std::vector<GenNode> nodes;
+    };
+    std::vector<Tree> trees;
+    for (char color : {'w', 'b'})
+        for (const auto& [key, games] : groups) {
+            if (key.first != color) continue;
+            auto nodes = generateTree(games, color, threshold);
+            if (nodes.empty()) continue;
+            std::string label = byFamily ? key.second + " (" + colorName(color) + ")" : colorName(color);
+            trees.push_back({"Auto: " + label, color, std::move(nodes)});
+        }
+
+    GenerateResult result;
+    inTransaction(db_, [&](const std::shared_ptr<drogon::orm::Transaction>& t) {
+        for (const auto& tree : trees) {
+            t->execSqlSync("delete from repertoires where name = $1 and generated", tree.name);
+            int repId = t->execSqlSync(
+                             "insert into repertoires(name, color, generated) values($1, $2, true) returning id",
+                             tree.name, std::string(1, tree.color))[0][0]
+                            .as<int>();
+            std::vector<int64_t> ids;
+            for (const auto& n : tree.nodes) {
+                std::optional<int64_t> parent =
+                    n.parent < 0 ? std::nullopt : std::optional<int64_t>(ids[static_cast<size_t>(n.parent)]);
+                ids.push_back(t->execSqlSync("insert into rep_nodes(repertoire_id, parent_id, epd_before, san, uci,"
+                                             " fen_after, is_user_move, is_main) values($1,$2,$3,$4,$5,$6,$7,$8)"
+                                             " returning id",
+                                             repId, parent, n.epdBefore, n.san, n.uci, n.fenAfter, n.isUserMove,
+                                             n.isMain)[0][0]
+                                  .as<int64_t>());
+            }
+            result.created.push_back({{repId, tree.name, tree.color, true}, static_cast<int>(tree.nodes.size())});
+        }
+    });
+    result.pendingGames =
+        db_->execSqlSync("select count(*) from games where username = $1 and status in ('pending', 'in_progress')",
+                         *name)[0][0]
+            .as<int>();
+    if (!trees.empty()) reassignAll();
+    return result;
 }
 
 void RepertoireRepo::assignGame(int64_t gameId) {
