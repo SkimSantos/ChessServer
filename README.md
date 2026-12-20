@@ -8,6 +8,18 @@ Postgres, all run by Docker Compose.
 ## Setup
 
 ```sh
+scripts/deploy.sh
+```
+
+That one command needs Docker with the compose plugin, plus curl. On the first run it creates `.env`
+(mode 600) with generated `APP_PASSWORD` and `POSTGRES_PASSWORD` and prints the login password
+once. Then it builds and starts the stack, waits until the app answers, and prints its URLs. Run
+it again after pulling changes to rebuild: existing `.env` values and the database are kept, and
+only empty passwords are ever filled in.
+
+Manual alternative:
+
+```sh
 cp .env.example .env
 # edit .env: set APP_PASSWORD (the login password) and POSTGRES_PASSWORD
 # use strong, unique values for both, e.g. generate each with: openssl rand -base64 24
