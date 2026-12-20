@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 
 let lastOptions;
 vi.mock('react-chessboard', () => ({
@@ -40,5 +40,32 @@ describe('Board', () => {
     rerender(<Board fen={START} onMove={onMove} interactive={false} />);
     expect(lastOptions.onPieceDrop({ sourceSquare: 'e2', targetSquare: 'e4' })).toBe(false);
     expect(lastOptions.allowDragging).toBe(false);
+  });
+
+  it('tap-to-move: tap a piece then a legal square plays it; other taps reselect or clear', () => {
+    const onMove = vi.fn(() => true);
+    render(<Board fen={START} onMove={onMove} />);
+    act(() => lastOptions.onSquareClick({ square: 'e2', piece: { pieceType: 'wP' } }));
+    expect(lastOptions.squareStyles.e2).toBeDefined();
+    expect(lastOptions.squareStyles.e4).toBeDefined();
+    act(() => lastOptions.onSquareClick({ square: 'g1', piece: { pieceType: 'wN' } }));  // reselect
+    expect(lastOptions.squareStyles.e2).toBeUndefined();
+    act(() => lastOptions.onSquareClick({ square: 'e5', piece: null }));  // illegal target: clears
+    expect(lastOptions.squareStyles).toEqual({});
+    expect(onMove).not.toHaveBeenCalled();
+    act(() => lastOptions.onSquareClick({ square: 'g1', piece: { pieceType: 'wN' } }));
+    act(() => lastOptions.onSquareClick({ square: 'f3', piece: null }));
+    expect(onMove).toHaveBeenCalledWith('g1f3', 'Nf3');
+    expect(lastOptions.squareStyles).toEqual({});
+  });
+
+  it('tap ignores opponent pieces and non-interactive boards', () => {
+    const onMove = vi.fn(() => true);
+    const { rerender } = render(<Board fen={START} onMove={onMove} />);
+    act(() => lastOptions.onSquareClick({ square: 'e7', piece: { pieceType: 'bP' } }));
+    expect(lastOptions.squareStyles).toEqual({});
+    rerender(<Board fen={START} onMove={onMove} interactive={false} />);
+    act(() => lastOptions.onSquareClick({ square: 'e2', piece: { pieceType: 'wP' } }));
+    expect(lastOptions.squareStyles).toEqual({});
   });
 });

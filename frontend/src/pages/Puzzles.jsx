@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiGet, apiPost } from '../api.js';
 import { Chess } from 'chess.js';
-import Board from '../components/Board.jsx';
-import EvalPanel from '../components/EvalPanel.jsx';
+import ActionBar from '../components/ActionBar.jsx';
+import BoardArea from '../components/BoardArea.jsx';
+import { EvalText, useEval } from '../components/Eval.jsx';
 import MoveList from '../components/MoveList.jsx';
 import { applyAutoReply, canRetry, giveUp, retry, solutionArrows, start, userMove } from '../lib/puzzleSession.js';
 import { fromUci } from '../lib/uci.js';
@@ -98,6 +99,8 @@ export default function Puzzles() {
     return sans;
   }, [puzzle, session]);
 
+  const ev = useEval(session ? session.fen : null);
+
   const arrows = useMemo(() => (reveal && session ? solutionArrows(session) : []), [reveal, session]);
   const orientation = puzzle && puzzle.fen.split(' ')[1] === 'b' ? 'black' : 'white';
   const interactive = !!session && session.status === 'playing' && !session.autoReply;
@@ -122,37 +125,30 @@ export default function Puzzles() {
       )}
       {!loading && puzzle && session && (
         <div className="layout-board">
-          <Board fen={session.fen} orientation={orientation} interactive={interactive} arrows={arrows} onMove={onMove} />
-          <div className="card stack">
+          <BoardArea ev={ev} fen={session.fen} orientation={orientation} interactive={interactive} arrows={arrows} onMove={onMove} />
+          <div className="card stack board-side">
             <p className="puzzle-panel__meta muted">
               Find the best move for {orientation}. Motif: {puzzle.motif}{puzzle.sub ? ` (${puzzle.sub})` : ''}
             </p>
-            {session.status === 'playing' && <p className="puzzle-panel__status">Your move</p>}
-            <EvalPanel fen={session.fen} />
+            {session.status === 'playing' && <p className="puzzle-panel__status slot-status">Your move</p>}
+            {session.status === 'solved' && (
+              <p className="puzzle-panel__status puzzle-panel__status--solved slot-status">{session.retried ? 'Solved on retry' : 'Solved'}</p>
+            )}
+            {session.status === 'failed' && <p className="puzzle-panel__status puzzle-panel__status--failed slot-status">Not quite</p>}
+            <EvalText ev={ev} />
             <MoveList
               sans={[...gameSans, ...solutionSans]}
               firstPly={puzzle.ply - gameSans.length}
               highlightFrom={gameSans.length}
               emptyText="Loading the game moves…"
             />
-            {session.status === 'solved' && (
-              <p className="puzzle-panel__status puzzle-panel__status--solved">{session.retried ? 'Solved on retry' : 'Solved'}</p>
-            )}
-            {session.status === 'failed' && <p className="puzzle-panel__status puzzle-panel__status--failed">Not quite</p>}
-            <div className="row">
-              {canRetry(session) && (
-                <button type="button" className="btn btn--primary" onClick={() => setSession((s) => retry(s))}>Retry</button>
-              )}
-              <button
-                type="button"
-                className="btn btn--secondary"
-                onClick={() => { setReveal(true); setSession((s) => giveUp(s)); }}
-                disabled={reveal || session.status === 'solved'}
-              >
-                Show solution
-              </button>
-              <button type="button" className="btn btn--primary" onClick={load}>Next</button>
-            </div>
+            <ActionBar
+              actions={[
+                { icon: 'retry', label: 'Retry', primary: true, hidden: !canRetry(session), onClick: () => setSession((s) => retry(s)) },
+                { icon: 'bulb', label: 'Solution', disabled: reveal || session.status === 'solved', onClick: () => { setReveal(true); setSession((s) => giveUp(s)); } },
+                { icon: 'next', label: 'Next', primary: session.status !== 'playing' && !canRetry(session), onClick: load },
+              ]}
+            />
           </div>
         </div>
       )}

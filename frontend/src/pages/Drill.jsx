@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiGet, apiPost } from '../api.js';
-import Board from '../components/Board.jsx';
-import EvalPanel from '../components/EvalPanel.jsx';
+import ActionBar from '../components/ActionBar.jsx';
+import BoardArea from '../components/BoardArea.jsx';
+import { EvalText, useEval } from '../components/Eval.jsx';
 import MoveList from '../components/MoveList.jsx';
 import { advance, answer, continueAfterCorrection, retry, start } from '../lib/drillSession.js';
 
@@ -71,6 +72,10 @@ export default function Drill() {
   // A new position hides the answer again.
   useEffect(() => { setReveal(false); }, [status, index]);
 
+  const ev = useEval(session ? session.fen : null);
+  const showing = !!session && session.status === 'showing';
+  const done = !!session && session.status === 'done';
+
   const arrows = reveal && session && session.correction
     ? [{ from: session.correction.from, to: session.correction.to, color: CORRECTION_COLOR }]
     : [];
@@ -88,36 +93,33 @@ export default function Drill() {
       )}
       {session && (
         <div className="layout-board">
-          <Board
+          <BoardArea
+            ev={ev}
             fen={session.fen}
             orientation={color === 'b' ? 'black' : 'white'}
             interactive={session.status === 'awaiting'}
             arrows={arrows}
             onMove={onMove}
           />
-          <div className="card stack">
-            <EvalPanel fen={session.fen} />
+          <div className="card stack board-side">
+            <EvalText ev={ev} />
             <MoveList sans={session.line.slice(0, session.index).map((n) => n.san)} emptyText="The line starts from the initial position." />
-            {session.status === 'awaiting' && <p className="drill-status">{session.retryIndex === session.index ? 'Try again' : 'Your move'}</p>}
-            {session.status === 'opponent' && <p className="drill-status muted">Opponent plays…</p>}
-            {session.status === 'showing' && (
-              <>
-                <p className="drill-status drill-status--wrong">
-                  {reveal ? 'The arrow shows the repertoire move.' : 'Not the repertoire move.'}
-                </p>
-                <div className="row">
-                  <button type="button" className="btn btn--primary" onClick={() => setSession((s) => retry(s))}>Retry</button>
-                  {!reveal && <button type="button" className="btn btn--secondary" onClick={() => setReveal(true)}>Show answer</button>}
-                  <button type="button" className="btn btn--secondary" onClick={() => setSession((s) => continueAfterCorrection(s, { auto: false }))}>Continue</button>
-                </div>
-              </>
+            {session.status === 'awaiting' && <p className="drill-status slot-status">{session.retryIndex === session.index ? 'Try again' : 'Your move'}</p>}
+            {session.status === 'opponent' && <p className="drill-status muted slot-status">Opponent plays…</p>}
+            {showing && (
+              <p className="drill-status drill-status--wrong slot-status">
+                {reveal ? 'The arrow shows the repertoire move.' : 'Not the repertoire move.'}
+              </p>
             )}
-            {session.status === 'done' && (
-              <>
-                <p className="drill-status drill-status--done">Line complete</p>
-                <button type="button" className="btn btn--primary" onClick={load} disabled={posting}>Next line</button>
-              </>
-            )}
+            {done && <p className="drill-status drill-status--done slot-status">Line complete</p>}
+            <ActionBar
+              actions={[
+                { icon: 'retry', label: 'Retry', primary: true, hidden: !showing, onClick: () => setSession((s) => retry(s)) },
+                { icon: 'eye', label: 'Show answer', hidden: !showing || reveal, onClick: () => setReveal(true) },
+                { icon: 'forward', label: 'Continue', hidden: !showing, onClick: () => setSession((s) => continueAfterCorrection(s, { auto: false })) },
+                { icon: 'next', label: 'Next line', primary: true, hidden: !done, disabled: posting, onClick: load },
+              ]}
+            />
           </div>
         </div>
       )}

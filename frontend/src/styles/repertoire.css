@@ -20,3 +20,10 @@
 .drill-status--wrong { color: var(--blunder); }
 .drill-status--done { color: var(--good); }
 .check-summary { margin: 0; }
+
+@media (max-width: 700px) {
+  .rep-form .field { flex: 1 1 140px; }
+  .rep-form .btn { flex: 1 1 100%; }
+  .rep-list__actions { width: 100%; }
+  .rep-list__actions .btn { flex: 1 1 40%; text-align: center; }
+}

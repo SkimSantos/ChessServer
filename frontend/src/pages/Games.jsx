@@ -31,7 +31,7 @@ export default function Games() {
         <ViewState loading={loading} error={error} empty={items.length === 0} emptyText={color || timeClass ? 'No games match these filters.' : 'No games yet. Import them on the Setup page.'}>
           <table className="table">
             <thead>
-              <tr><th>Date</th><th>Players</th><th>Result</th><th>Opening</th><th>Status</th></tr>
+              <tr><th>Date</th><th>Players</th><th>Result</th><th className="hide-sm">Opening</th><th className="hide-sm">Status</th></tr>
             </thead>
             <tbody>
               {items.map((g) => (
@@ -39,8 +39,8 @@ export default function Games() {
                   <td className="num">{formatDate(g.endTime)}</td>
                   <td><Link to={`/games/${g.id}`}>{g.white} vs {g.black}</Link></td>
                   <td>{resultLabel(g.result)}</td>
-                  <td>{g.family}{g.variation ? `: ${g.variation}` : ''}</td>
-                  <td>{g.status}</td>
+                  <td className="hide-sm">{g.family}{g.variation ? `: ${g.variation}` : ''}</td>
+                  <td className="hide-sm">{g.status}</td>
                 </tr>
               ))}
             </tbody>

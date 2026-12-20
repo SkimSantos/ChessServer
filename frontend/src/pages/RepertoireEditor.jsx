@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiDelete, apiGet, apiPost } from '../api.js';
-import Board from '../components/Board.jsx';
+import ActionBar from '../components/ActionBar.jsx';
+import BoardArea from '../components/BoardArea.jsx';
 import { START_FEN } from '../lib/drillSession.js';
 import { planMove } from '../lib/playMove.js';
 
@@ -137,14 +138,17 @@ export default function RepertoireEditor() {
       {warning && <p className="rep-banner" role="status">{warning}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="layout-board">
-        <Board key={boardKey} fen={fen} orientation={orientation} interactive onMove={onMove} />
-        <div className="card stack">
-          <p className="muted rep-hint">Play a move on the board to add it after the selected move.</p>
-          <div className="row">
-            <button type="button" className="btn btn--secondary" onClick={() => setSelectedId(null)} disabled={selectedId === null}>Start position</button>
-            <button type="button" className="btn btn--secondary" onClick={setMain} disabled={!selected || selected.isMain}>Set as main</button>
-            <button type="button" className="btn btn--danger" onClick={remove} disabled={!selected}>Delete move</button>
-          </div>
+        <BoardArea key={boardKey} fen={fen} orientation={orientation} interactive onMove={onMove} />
+        <div className="card stack board-side">
+          <p className="muted rep-hint slot-status">Play a move on the board to add it after the selected move.</p>
+          <ActionBar
+            actions={[
+              { icon: 'first', label: 'Start', disabled: selectedId === null, onClick: () => setSelectedId(null) },
+              { icon: 'prev', label: 'Back', disabled: !selected, onClick: () => setSelectedId(selected.parentId ?? null) },
+              { icon: 'star', label: 'Set main', disabled: !selected || selected.isMain, onClick: setMain },
+              { icon: 'trash', label: 'Delete', disabled: !selected, onClick: remove },
+            ]}
+          />
           {nodes.length === 0 ? (
             <p className="muted">No moves yet. Play your first move on the board.</p>
           ) : (

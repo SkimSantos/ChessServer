@@ -1,4 +1,4 @@
-import { useRef, useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chessboard } from 'react-chessboard';
 import { Chess } from 'chess.js';
 import { tryMove } from '../lib/tryMove.js';
@@ -13,6 +13,7 @@ const SOURCE_STYLE = { backgroundColor: 'rgba(79, 157, 105, 0.45)' };
 
 // Parent owns the FEN. onMove(uci, san) -> boolean; false snaps the piece back.
 export default function Board({ fen, orientation = 'white', onMove, arrows = [], interactive = true }) {
+  // Square being dragged or tapped (tap a piece, then a target square).
   const [dragFrom, setDragFrom] = useState(null);
   const chessRef = useRef(null);
 
@@ -26,6 +27,9 @@ export default function Board({ fen, orientation = 'white', onMove, arrows = [],
     return chessRef.current;
   }, [fen]);
 
+  // A new position (or a board that stops accepting moves) drops any tapped selection.
+  useEffect(() => { setDragFrom(null); }, [fen, interactive]);
+
   const squareStyles = useMemo(() => {
     if (!dragFrom) return {};
     const styles = { [dragFrom]: SOURCE_STYLE };
@@ -34,6 +38,23 @@ export default function Board({ fen, orientation = 'white', onMove, arrows = [],
     }
     return styles;
   }, [dragFrom, chess]);
+
+  function ownPiece(piece) {
+    return !!piece && piece.pieceType[0] === chess.turn();
+  }
+
+  function handleSquareClick({ square, piece }) {
+    if (!interactive || !onMove) return;
+    if (dragFrom && dragFrom !== square) {
+      const move = tryMove(chess.fen(), dragFrom, square);
+      if (move) {
+        setDragFrom(null);
+        onMove(move.uci, move.san);
+        return;
+      }
+    }
+    setDragFrom(ownPiece(piece) && dragFrom !== square ? square : null);
+  }
 
   function handleDrop({ sourceSquare, targetSquare }) {
     setDragFrom(null);
@@ -48,7 +69,8 @@ export default function Board({ fen, orientation = 'white', onMove, arrows = [],
     boardOrientation: orientation,
     allowDragging: interactive,
     allowDrawingArrows: false,
-    canDragPiece: ({ piece }) => interactive && piece.pieceType[0] === chess.turn(),
+    canDragPiece: ({ piece }) => interactive && ownPiece(piece),
+    onSquareClick: handleSquareClick,
     onPieceDrag: ({ square }) => setDragFrom(square),
     onPieceDragCancel: () => setDragFrom(null),
     onPieceDrop: handleDrop,

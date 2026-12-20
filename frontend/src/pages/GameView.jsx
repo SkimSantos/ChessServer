@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import Board from '../components/Board.jsx';
+import ActionBar from '../components/ActionBar.jsx';
+import BoardArea from '../components/BoardArea.jsx';
 import EvalGraph from '../components/EvalGraph.jsx';
 import ViewState from '../components/ViewState.jsx';
 import { fromUci } from '../lib/uci.js';
@@ -56,25 +57,25 @@ export default function GameView() {
               <div className="card"><p className="muted">This game has not been analysed yet.</p></div>
             ) : (
               <div className="layout-board">
-                <div className="stack">
-                  <Board fen={fen} orientation={isBlackColor(game.userColor) ? 'black' : 'white'} interactive={false} arrows={arrows} />
+                <BoardArea fen={fen} orientation={isBlackColor(game.userColor) ? 'black' : 'white'} interactive={false} arrows={arrows} />
+                <div className="card stack board-side">
                   <EvalGraph moves={moves} ply={ply} onSelect={setPly} />
-                </div>
-                <div className="card stack">
-                  <div className="row">
-                    <button type="button" className="btn btn--secondary" onClick={() => setPly(stepPly(ply, -1, moves.length))} disabled={ply === 0}>Prev</button>
-                    <button type="button" className="btn btn--secondary" onClick={() => setPly(stepPly(ply, 1, moves.length))} disabled={ply === moves.length}>Next</button>
-                    <button type="button" className={`btn btn--secondary${showBest ? ' is-active' : ''}`} onClick={() => setShowBest(!showBest)} disabled={!bestAvailable && !showBest}>
-                      Best move
-                    </button>
-                  </div>
+                  <ActionBar
+                    actions={[
+                      { icon: 'first', label: 'Start', disabled: ply === 0, onClick: () => setPly(0) },
+                      { icon: 'prev', label: 'Prev', disabled: ply === 0, onClick: () => setPly(stepPly(ply, -1, moves.length)) },
+                      { icon: 'next', label: 'Next', disabled: ply === moves.length, onClick: () => setPly(stepPly(ply, 1, moves.length)) },
+                      { icon: 'last', label: 'End', disabled: ply === moves.length, onClick: () => setPly(moves.length) },
+                      { icon: 'star', label: showBest ? 'Hide best' : 'Best move', primary: showBest, disabled: !bestAvailable && !showBest, onClick: () => setShowBest(!showBest) },
+                    ]}
+                  />
                   {selected && selected.grade !== 'ok' && (
-                    <p className="game-note" style={{ borderColor: GRADE_COLOR[selected.grade] }}>
+                    <p className="game-note slot-status" style={{ borderColor: GRADE_COLOR[selected.grade] }}>
                       {selected.grade}{selected.tacticMotif ? ` · ${selected.tacticMotif}` : ''}
                       {selected.bestUci ? ` · best was ${selected.bestUci}` : ''}
                     </p>
                   )}
-                  <ol className="board-panel__moves">
+                  <ol className="board-panel__moves slot-moves">
                     {moves.map((m, i) => (
                       <li key={i}>
                         <button

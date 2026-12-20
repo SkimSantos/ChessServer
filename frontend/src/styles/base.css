@@ -100,6 +100,9 @@ a { color: var(--accent); }
 }
 .nav__link:hover { color: var(--text); }
 .nav__link.active { color: var(--text); background: var(--surface-2); }
+.nav__logout { display: flex; align-items: center; gap: 6px; }
+.tabbar { display: none; }
+.icon { flex: none; }
 
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .login__card { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 14px; }
@@ -109,3 +112,59 @@ a { color: var(--accent); }
 
 .layout-board { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .layout-board { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Phones: app-style layout ---------- */
+@media (max-width: 700px) {
+  :root { --tabbar-h: 58px; }
+  h1 { font-size: 1.15rem; }
+  .container { padding: 10px 12px calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom)); }
+  .page { gap: 12px; }
+  .card { padding: 12px; border-radius: 10px; overflow-x: auto; }
+
+  .nav { position: sticky; top: 0; z-index: 20; }
+  .nav__inner { padding: 8px 12px; }
+  .nav__links { display: none; }
+  .nav__brand { flex: 1; }
+  .nav__logout { padding: 8px; }
+  .nav__logout-label { display: none; }
+
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .tabbar__tab {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--muted); text-decoration: none; font-size: 0.7rem;
+  }
+  .tabbar__tab.active { color: var(--accent); }
+
+  .btn { min-height: 44px; padding: 10px 14px; }
+  .input { min-height: 44px; font-size: 16px; } /* 16px stops iOS zooming into fields */
+  .hide-sm { display: none; }
+
+  /* Board pages: strip of moves, full-width board, status, then the action bar. */
+  .layout-board { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 -12px; }
+  .layout-board > *, .board-side > * { order: 10; }
+  .board-side { display: contents; }
+  .layout-board > .card:not(.board-side) { margin: 0 12px; }
+  .layout-board .board-side > * { margin: 0 12px; }
+  .slot-moves { order: 1; }
+  .slot-board { order: 2; }
+  .slot-status { order: 3; }
+  .slot-actions { order: 4; }
+  .board-area { max-width: none; gap: 0; }
+  .board-area .board { max-width: none; border-radius: 0; }
+  .eval-bar { width: 10px; border-radius: 0; }
+
+  .layout-board .move-list, .layout-board .board-panel__moves {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; max-height: none; white-space: nowrap;
+    padding: 6px 0; scrollbar-width: none;
+  }
+  .move-list::-webkit-scrollbar, .board-panel__moves::-webkit-scrollbar { display: none; }
+
+  .layout-board .board-side > .action-bar { margin: 4px 8px; }
+
+  .rep-tree { max-height: 260px; }
+  .layout-board .eval-graph { height: 70px; width: calc(100% - 24px); }
+}

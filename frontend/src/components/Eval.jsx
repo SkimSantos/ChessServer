@@ -15,9 +15,13 @@ function terminalScore(fen) {
   return null;
 }
 
-function useEval(fen) {
+export function useEval(fen) {
   const [state, setState] = useState({ score: null, failed: false });
   useEffect(() => {
+    if (!fen) {
+      setState({ score: null, failed: false });
+      return undefined;
+    }
     const done = terminalScore(fen);
     if (done) {
       setState({ score: done, failed: false });
@@ -33,21 +37,26 @@ function useEval(fen) {
   return state;
 }
 
-// Live engine evaluation of `fen`, from White's point of view.
-export default function EvalPanel({ fen }) {
-  const { score, failed } = useEval(fen);
-  if (failed) return <p className="eval eval--off muted">Engine unavailable</p>;
-  if (!score) return <p className="eval muted">Evaluating…</p>;
-  const { text, detail, whitePct } = evalLabel(score);
+// Text form: "+1.2 · White is slightly better · depth 14". `ev` comes from useEval.
+export function EvalText({ ev }) {
+  const { score, failed } = ev;
+  if (failed) return <p className="eval eval--off muted slot-status">Engine unavailable</p>;
+  if (!score) return <p className="eval muted slot-status">Evaluating…</p>;
+  const { text, detail } = evalLabel(score);
   return (
-    <div className="eval" aria-live="polite">
-      <div className="eval__bar" aria-hidden="true">
-        <div className="eval__white" style={{ width: `${whitePct}%` }} />
-      </div>
-      <p className="eval__text">
-        <strong>{text}</strong> · {detail}
-        {score.depth !== undefined && <span className="muted"> · depth {score.depth}</span>}
-      </p>
+    <p className="eval eval__text slot-status" aria-live="polite">
+      <strong>{text}</strong> · {detail}
+      {score.depth !== undefined && <span className="muted"> · depth {score.depth}</span>}
+    </p>
+  );
+}
+
+// Vertical bar beside the board; White's share grows from the bottom when White is at the bottom.
+export function EvalBar({ ev, orientation = 'white' }) {
+  const pct = ev.score ? evalLabel(ev.score).whitePct : 50;
+  return (
+    <div className={`eval-bar${orientation === 'black' ? ' eval-bar--flipped' : ''}`} aria-hidden="true">
+      <div className="eval-bar__white" style={{ height: `${pct}%` }} />
     </div>
   );
 }
