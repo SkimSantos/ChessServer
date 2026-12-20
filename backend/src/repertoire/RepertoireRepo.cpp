@@ -299,6 +299,84 @@ void RepertoireRepo::answer(int repertoireId, int64_t nodeId, bool correct) {
         nodeId, st.box, static_cast<double>(st.dueAt.time_since_epoch().count()), st.attempts, st.failures);
 }
 
+namespace {
+constexpr int kMistakeMaxPly = 20;  // the opening window, as in generate()
+
+// User plies 1..20 of the current username's analysed games assigned to the repertoire; each
+// game stops at its first gap.
+std::vector<GameUserPly> mistakeGamePlies(const drogon::orm::DbClientPtr& db, int repertoireId) {
+    std::vector<GameUserPly> out;
+    auto name = currentUsername(db);
+    if (!name) return out;
+    auto rows = db->execSqlSync(
+        "select g.id, g.user_color,"
+        " to_char(g.end_time at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') as end_iso,"
+        " m.ply, m.san, m.uci, m.fen_before, m.grade, m.best_uci"
+        " from games g join moves m on m.game_id = g.id"
+        " where g.repertoire_id = $1 and g.username = $2 and g.status = 'analyzed' and m.ply <= $3"
+        " order by g.id, m.ply",
+        repertoireId, *name, kMistakeMaxPly);
+    int64_t game = -1;
+    int expected = 0;
+    std::vector<HistPly> history;
+    auto opt = [](const drogon::orm::Field& f) {
+        return f.isNull() ? std::nullopt : std::optional<std::string>(f.as<std::string>());
+    };
+    for (const auto& r : rows) {
+        int64_t id = r["id"].as<int64_t>();
+        if (id != game) {
+            game = id;
+            expected = 1;
+            history.clear();
+        }
+        int ply = r["ply"].as<int>();
+        if (ply != expected) {
+            expected = -1;  // gap: ignore the rest of this game
+            continue;
+        }
+        ++expected;
+        bool userIsWhite = r["user_color"].as<std::string>() == "w";
+        if ((ply % 2 == 1) == userIsWhite)
+            out.push_back({r["fen_before"].as<std::string>(), r["uci"].as<std::string>(), opt(r["grade"]),
+                           opt(r["best_uci"]), r["end_iso"].as<std::string>(), history});
+        history.push_back({r["uci"].as<std::string>(), r["san"].as<std::string>()});
+    }
+    return out;
+}
+}  // namespace
+
+std::vector<MistakeItem> RepertoireRepo::mistakes(int repertoireId) {
+    Repertoire rep = load(repertoireId);
+    auto items = collectMistakes(rep, mistakeGamePlies(db_, repertoireId), drillStates(repertoireId));
+    std::map<MistakeKey, MistakeProgress> progress;
+    for (const auto& r : db_->execSqlSync(
+             "select epd, answer_uci, streak, cleared_count from mistake_progress where repertoire_id = $1",
+             repertoireId))
+        progress[{r["epd"].as<std::string>(), r["answer_uci"].as<std::string>()}] = {r["streak"].as<int>(),
+                                                                                    r["cleared_count"].as<int>()};
+    return pendingMistakes(items, progress);
+}
+
+void RepertoireRepo::answerMistake(int repertoireId, const std::string& epd, const std::string& answerUci,
+                                   bool correct) {
+    std::lock_guard<std::recursive_mutex> lock(writeMu_);  // read-modify-write of mistake_progress
+    Repertoire rep = load(repertoireId);
+    int count = 0;
+    for (const auto& it : collectMistakes(rep, mistakeGamePlies(db_, repertoireId), drillStates(repertoireId)))
+        if (it.epd == epd && it.answerUci == answerUci) count = it.count;
+    MistakeProgress p;
+    auto cur = db_->execSqlSync(
+        "select streak, cleared_count from mistake_progress where repertoire_id = $1 and epd = $2 and answer_uci = $3",
+        repertoireId, epd, answerUci);
+    if (!cur.empty()) p = {cur[0]["streak"].as<int>(), cur[0]["cleared_count"].as<int>()};
+    p = applyMistakeAnswer(p, correct, count);
+    db_->execSqlSync(
+        "insert into mistake_progress(repertoire_id, epd, answer_uci, streak, cleared_count) values($1,$2,$3,$4,$5)"
+        " on conflict (repertoire_id, epd, answer_uci) do update set streak = excluded.streak,"
+        " cleared_count = excluded.cleared_count",
+        repertoireId, epd, answerUci, p.streak, p.clearedCount);
+}
+
 RepertoireRepo::GenerateResult RepertoireRepo::generate(bool byFamily, Threshold threshold) {
     std::lock_guard<std::recursive_mutex> lock(writeMu_);
     auto name = currentUsername(db_);

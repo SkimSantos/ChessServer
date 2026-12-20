@@ -257,6 +257,47 @@ void registerRepertoireRoutes(std::shared_ptr<RepertoireRepo> repo) {
               return noContent();
           });
 
+    route("/api/repertoires/{id}/mistakes", drogon::Get, false, [repo](const HttpRequestPtr&, int id, long long) {
+        Json::Value body;
+        body["items"] = Json::Value(Json::arrayValue);
+        for (const auto& it : repo->mistakes(id)) {
+            Json::Value o;
+            o["epd"] = it.epd;
+            o["fen"] = it.fen;
+            o["answerUci"] = it.answerUci;
+            o["answerSan"] = it.answerSan;
+            o["count"] = it.count;
+            o["gameCount"] = it.gameCount;
+            o["drillFailures"] = it.drillFailures;
+            o["lastSeen"] = it.lastSeen.empty() ? Json::Value(Json::nullValue) : Json::Value(it.lastSeen);
+            o["kinds"] = Json::Value(Json::arrayValue);
+            for (auto k : it.kinds) o["kinds"].append(mistakeKindName(k));
+            o["moves"] = Json::Value(Json::arrayValue);
+            for (const auto& m : it.moves) {
+                Json::Value mv;
+                mv["uci"] = m.uci;
+                mv["san"] = m.san;
+                o["moves"].append(mv);
+            }
+            body["items"].append(o);
+        }
+        return HttpResponse::newHttpJsonResponse(body);
+    });
+
+    route("/api/repertoires/{id}/mistakes/answer", drogon::Post, false,
+          [repo](const HttpRequestPtr& req, int id, long long) {
+              auto json = req->getJsonObject();
+              if (!json || !json->isObject() || !(*json)["epd"].isString() || !(*json)["uci"].isString() ||
+                  !(*json)["correct"].isBool())
+                  return jsonError("epd, uci and correct are required", drogon::k400BadRequest);
+              auto epd = (*json)["epd"].asString();
+              auto uci = (*json)["uci"].asString();
+              if (epd.empty() || epd.size() > 100 || uci.size() < 4 || uci.size() > 5)
+                  return jsonError("invalid epd or uci", drogon::k400BadRequest);
+              repo->answerMistake(id, epd, uci, (*json)["correct"].asBool());
+              return noContent();
+          });
+
     route("/api/repertoires/{id}/check", drogon::Get, false, [repo](const HttpRequestPtr&, int id, long long) {
         auto [games, summary] = repo->check(id);
         Json::Value body;

@@ -122,6 +122,7 @@ export default function Repertoires() {
                 <span className="rep-list__actions">
                   <Link className="btn btn--secondary" to={`/repertoires/${r.id}`}>Edit</Link>
                   <Link className="btn btn--secondary" to={`/repertoires/${r.id}/drill`}>Drill</Link>
+                  <Link className="btn btn--secondary" to={`/repertoires/${r.id}/mistakes`}>Mistakes</Link>
                   <Link className="btn btn--secondary" to={`/repertoires/${r.id}/check`}>Check games</Link>
                   <button type="button" className="btn btn--danger" onClick={() => remove(r)}>Delete</button>
                 </span>

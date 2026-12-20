@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "TestDb.hpp"
+#include "chess/Pgn.hpp"
 #include "db/Migrations.hpp"
 #include "repertoire/RepertoireRepo.hpp"
 
@@ -343,4 +344,61 @@ TEST(RepertoireRepo, GenerateNeedsUsername) {
     Fix f;
     if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
     EXPECT_THROW(f.repo->generate(false, Threshold::Mistake), std::invalid_argument);
+}
+
+namespace {
+// Analysed game with real FENs from movetext; grades: ply -> (grade, best uci).
+long long replayedGame(Fix& f, const std::string& movetext, char color,
+                       std::map<int, std::pair<std::string, std::string>> grades = {}) {
+    static int seq = 0;
+    auto pgn = "[Event \"t\"]\n\n" + movetext + " *\n";
+    auto id = f.db
+                  ->execSqlSync(
+                      "insert into games(username, chesscom_url, pgn, user_color, white, black, result, end_time,"
+                      " status) values('hero',$1,$2,$3,'a','b','W', now(), 'analyzed') returning id",
+                      "mis" + std::to_string(++seq), pgn, std::string(1, color))[0][0]
+                  .as<long long>();
+    auto plies = parseAndReplay(pgn).plies;
+    for (size_t i = 0; i < plies.size(); ++i) {
+        int ply = static_cast<int>(i) + 1;
+        auto g = grades.count(ply) ? grades[ply] : std::make_pair(std::string("ok"), std::string());
+        f.db->execSqlSync(
+            "insert into moves(game_id, ply, san, uci, fen_before, grade, best_uci)"
+            " values($1,$2,$3,$4,$5,$6,nullif($7,''))",
+            id, ply, plies[i].san, plies[i].uci, plies[i].fenBefore, g.first, g.second);
+    }
+    return id;
+}
+}  // namespace
+
+TEST(RepertoireRepo, MistakesFromGamesAndDrill) {
+    Fix f;
+    if (!f.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    f.db->execSqlSync("insert into settings(key, value) values('username', 'hero')");
+    int id = f.rep("White", 'w');
+    auto e4 = f.repo->addMove(id, std::nullopt, "e2e4");
+    auto e5 = f.repo->addMove(id, e4.node.id, "e7e5");
+    auto nf3 = f.repo->addMove(id, e5.node.id, "g1f3");
+    replayedGame(f, "1. e4 e5 2. Bc4 Nc6", 'w');
+    replayedGame(f, "1. e4 c5 2. Qh5 Nc6", 'w', {{3, {"blunder", "g1f3"}}});
+    f.repo->reassignAll();
+    f.repo->answer(id, nf3.node.id, false);
+
+    auto items = f.repo->mistakes(id);
+    ASSERT_EQ(items.size(), 2u);
+    EXPECT_EQ(items[0].answerSan, "Nf3");
+    EXPECT_EQ(items[0].count, 2);  // left the repertoire once, failed the drill once
+    EXPECT_EQ(items[0].moves.size(), 2u);
+    EXPECT_EQ(items[1].kinds, (std::set<MistakeKind>{MistakeKind::GameMistake}));
+
+    for (int i = 0; i < kMistakeClearStreak; ++i) f.repo->answerMistake(id, items[0].epd, "g1f3", true);
+    auto after = f.repo->mistakes(id);
+    ASSERT_EQ(after.size(), 1u);
+    EXPECT_EQ(after[0].epd, items[1].epd);
+
+    f.repo->answer(id, nf3.node.id, false);  // a new error brings it back
+    EXPECT_EQ(f.repo->mistakes(id).size(), 2u);
+
+    EXPECT_THROW(f.repo->mistakes(9999), NotFound);
+    EXPECT_THROW(f.repo->answerMistake(9999, items[0].epd, "g1f3", true), NotFound);
 }

@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "repertoire/Mistakes.hpp"
 #include "repertoire/Repertoire.hpp"
 #include "repertoire/RepertoireGenerator.hpp"
 
@@ -76,6 +77,11 @@ class RepertoireRepo {
     std::vector<RepNode> nextLine(int repertoireId);
     // Throws NotFound for an unknown node, std::invalid_argument for a non-user move.
     void answer(int repertoireId, int64_t nodeId, bool correct);
+
+    // Pending mistakes-drill items of the repertoire (see Mistakes.hpp); throws NotFound.
+    std::vector<MistakeItem> mistakes(int repertoireId);
+    // Updates the streak of (epd, answerUci); an unknown item counts as 0 errors. Throws NotFound.
+    void answerMistake(int repertoireId, const std::string& epd, const std::string& answerUci, bool correct);
 
     struct GenerateResult {
         std::vector<std::pair<RepertoireInfo, int>> created;  // repertoire, node count

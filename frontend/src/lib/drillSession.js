@@ -27,9 +27,10 @@ function settle(state, auto) {
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-// line: [RepNode] root to leaf. opts.auto=false pauses on each opponent node (status "opponent").
-export function start(line, { auto = true } = {}) {
-  return settle({ line, fen: START_FEN, index: 0, status: 'awaiting' }, auto);
+// line: [RepNode] root to leaf, played from opts.fen (default: the initial position).
+// opts.auto=false pauses on each opponent node (status "opponent").
+export function start(line, { auto = true, fen = START_FEN } = {}) {
+  return settle({ line, fen, index: 0, status: 'awaiting' }, auto);
 }
 
 export function answer(state, uci, { auto = true } = {}) {

@@ -158,6 +158,7 @@ export default function RepertoireEditor() {
           )}
           <div className="row">
             <Link to={`/repertoires/${id}/drill`}>Drill</Link>
+            <Link to={`/repertoires/${id}/mistakes`}>Mistakes drill</Link>
             <Link to={`/repertoires/${id}/check`}>Check games</Link>
           </div>
         </div>
