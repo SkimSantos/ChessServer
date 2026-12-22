@@ -231,3 +231,50 @@ TEST(ImportRun, StopDuringInsertReturnsPromptly) {
     EXPECT_EQ(e.svc->status().message, "stopped");
     EXPECT_EQ(e.db->execSqlSync("select count(*) from import_months where month_url=$1", kDec)[0][0].as<long long>(), 0);
 }
+
+TEST(ImportRun, RefetchesMonthImportedBeforeItEnded) {
+    Env e;
+    if (!e.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    e.serveArchives();
+    e.fetcher->responses[kDec] = {{200, R"({"games":[]})"}};
+    e.svc->run("magnuscarlsen", kNow);  // Dec 17: December still running
+
+    const sys_seconds jan5 = sys_seconds{sys_days{year{2027} / 1 / 5}};
+    e.fetcher->calls.clear();
+    e.svc->run("magnuscarlsen", jan5);
+    ASSERT_EQ(e.fetcher->calls.size(), 2u);  // archives, then December again (Nov was complete)
+    EXPECT_EQ(e.fetcher->calls[1], kDec);
+
+    e.fetcher->calls.clear();
+    e.svc->run("magnuscarlsen", jan5 + hours(1));
+    EXPECT_EQ(e.fetcher->calls.size(), 1u);  // only archives: December is now final
+}
+
+TEST(ImportSync, SkipsWhileRecentAndRecordsLastSync) {
+    Env e;
+    if (!e.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    e.serveArchives();
+    e.fetcher->responses[kDec] = {{200, R"({"games":[]})"}};
+    EXPECT_FALSE(e.svc->lastSync("magnuscarlsen"));
+
+    ASSERT_TRUE(e.svc->syncIfStale("magnuscarlsen", kNow, minutes(15)));
+    e.svc->wait();
+    ASSERT_TRUE(e.svc->lastSync("magnuscarlsen"));
+    EXPECT_EQ(*e.svc->lastSync("magnuscarlsen"), kNow);
+
+    EXPECT_FALSE(e.svc->syncIfStale("magnuscarlsen", kNow + minutes(14), minutes(15)));
+    EXPECT_TRUE(e.svc->syncIfStale("magnuscarlsen", kNow + minutes(16), minutes(15)));
+    e.svc->wait();
+    EXPECT_FALSE(e.svc->lastSync("someoneelse"));
+}
+
+TEST(ImportSync, FailedAttemptStillCoolsDown) {
+    Env e;
+    if (!e.db) GTEST_SKIP() << "TEST_DATABASE_URL not set";
+    e.fetcher->responses[kBase + "archives"] = {{404, ""}};  // unknown user: the run fails
+    ASSERT_TRUE(e.svc->syncIfStale("magnuscarlsen", kNow, minutes(15)));
+    e.svc->wait();
+    EXPECT_EQ(e.svc->status().state, "error");
+    EXPECT_FALSE(e.svc->lastSync("magnuscarlsen"));
+    EXPECT_FALSE(e.svc->syncIfStale("magnuscarlsen", kNow + minutes(5), minutes(15)));
+}

@@ -60,3 +60,15 @@ TEST(ResultFor, Codes) {
     EXPECT_EQ(resultFor("resigned"), 'L');
     EXPECT_EQ(resultFor("abandoned"), 'L');
 }
+
+TEST(MonthComplete, NeedsImportAfterTheMonthEnded) {
+    const std::string nov = "https://api.chess.com/pub/player/x/games/2026/11";
+    const std::string dec = "https://api.chess.com/pub/player/x/games/2026/12";
+    auto at = [](year_month_day d) { return sys_seconds{sys_days{d}}; };
+    EXPECT_FALSE(monthComplete(nov, at(year{2026} / 11 / 15)));
+    EXPECT_FALSE(monthComplete(nov, at(year{2026} / 12 / 1) - seconds(1)));
+    EXPECT_TRUE(monthComplete(nov, at(year{2026} / 12 / 1)));
+    EXPECT_TRUE(monthComplete(dec, at(year{2027} / 1 / 2)));  // December rolls into the next year
+    EXPECT_FALSE(monthComplete(dec, at(year{2026} / 12 / 31)));
+    EXPECT_FALSE(monthComplete("https://example.com/nope", at(year{2030} / 1 / 1)));
+}

@@ -108,6 +108,7 @@ int main() {
     registerAuthRoutes(config.appPassword);
     registerSettingsRoutes(db);
     registerImportRoutes(db, importService);
+    scheduleAutoSync(db, importService);
     registerGamesRoutes(db);
     registerInsightsRoutes(db);
     registerPuzzlesRoutes(db);

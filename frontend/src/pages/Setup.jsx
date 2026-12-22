@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { apiGet, apiPost, apiPut } from '../api.js';
+import { formatDateTime } from '../lib/format.js';
 
 const POLL_MS = 3000;
 
 function StatusPanel({ status }) {
   if (!status) return <p className="muted">Loading…</p>;
-  const { state, message, monthsDone, monthsTotal, games } = status;
+  const { state, message, monthsDone, monthsTotal, games, lastSync } = status;
   return (
     <div className="import-status">
       <p>
@@ -18,6 +19,9 @@ function StatusPanel({ status }) {
         Games analyzed: {games.analyzed} / {games.total}
         {games.pending > 0 && ` (${games.pending} pending)`}
         {games.failed > 0 && ` (${games.failed} failed)`}
+      </p>
+      <p className="muted">
+        Last synced: {lastSync ? formatDateTime(lastSync) : 'never'}. New games are fetched when you open the site and every 6 hours.
       </p>
       {state === 'error' && <p className="error" role="alert">{message}</p>}
       {state === 'idle' && games.total === 0 && (

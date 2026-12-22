@@ -33,6 +33,8 @@ export default function App() {
       setUsername(settings.username);
       setAuth(true);
       setError('');
+      // Fetch new chess.com games in the background; the server skips it if it synced recently.
+      if (settings.username) apiPost('/api/import/sync').catch(() => {});
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setAuth(false);
       else setError(err.message);

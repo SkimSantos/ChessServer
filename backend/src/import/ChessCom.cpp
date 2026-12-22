@@ -27,6 +27,15 @@ std::vector<std::string> archivesInWindow(const std::vector<std::string>& urls, 
     return out;
 }
 
+bool monthComplete(const std::string& url, sys_seconds importedAt) {
+    static const std::regex re(R"(/(\d{4})/(\d{2})/?$)");
+    std::smatch m;
+    if (!std::regex_search(url, m, re)) return false;
+    year_month ym{year{std::stoi(m[1])}, month{static_cast<unsigned>(std::stoi(m[2]))}};
+    ym += months{1};
+    return importedAt >= sys_seconds{sys_days{ym / 1}};
+}
+
 char resultFor(const std::string& code) {
     if (code == "win") return 'W';
     static const char* draws[] = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"};

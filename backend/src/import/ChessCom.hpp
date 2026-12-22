@@ -9,6 +9,10 @@
 std::vector<std::string> archivesInWindow(const std::vector<std::string>& archiveUrls,
                                           std::chrono::sys_days today);
 
+// True if an archive month (".../YYYY/MM") was imported at or after the first second of the
+// next month (UTC), so it can hold no later games. False for URLs without a month.
+bool monthComplete(const std::string& archiveUrl, std::chrono::sys_seconds importedAt);
+
 struct ChessComGame {
     std::string url, pgn, timeClass;
     char userColor;  // 'w' | 'b'

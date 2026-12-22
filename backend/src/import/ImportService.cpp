@@ -37,6 +37,36 @@ void ImportService::stop() {
     if (thread_.joinable()) thread_.join();
 }
 
+void ImportService::wait() {
+    std::lock_guard<std::mutex> lk(threadMu_);
+    if (thread_.joinable()) thread_.join();
+}
+
+namespace {
+std::string lastSyncKey(const std::string& username) { return "last_sync:" + username; }
+}  // namespace
+
+std::optional<sys_seconds> ImportService::lastSync(const std::string& username) {
+    auto r = db_->execSqlSync("select value from settings where key = $1", lastSyncKey(username));
+    if (r.empty()) return std::nullopt;
+    try {
+        return sys_seconds{seconds{std::stoll(r[0][0].as<std::string>())}};
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+bool ImportService::syncIfStale(const std::string& username, sys_seconds now, seconds minAge) {
+    auto fresh = [&](std::optional<sys_seconds> t) { return t && now - *t < minAge; };
+    if (fresh(lastSync(username))) return false;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (status_.state == "running" || fresh(lastAttempt_)) return false;
+        lastAttempt_ = now;  // recorded before starting so a start that throws still cools down
+    }
+    return start(username, now);
+}
+
 bool ImportService::start(const std::string& username, sys_seconds now) {
     if (!tryStart()) return false;
     try {
@@ -121,8 +151,13 @@ void ImportService::run(const std::string& username, sys_seconds now) {
 
         if (stop_) return setStatus("idle", "stopped", 0, 0);
         std::set<std::string> done;
-        for (const auto& row : db_->execSqlSync("select month_url from import_months where username=$1", username))
-            done.insert(row[0].as<std::string>());
+        // A past month is final only if imported after it ended; earlier imports may miss games.
+        for (const auto& row : db_->execSqlSync(
+                 "select month_url, extract(epoch from imported_at)::bigint from import_months where username=$1",
+                 username)) {
+            auto url = row[0].as<std::string>();
+            if (monthComplete(url, sys_seconds{seconds{row[1].as<long long>()}})) done.insert(url);
+        }
 
         std::vector<std::string> todo;
         for (auto it = window.rbegin(); it != window.rend(); ++it) {  // newest first
@@ -154,11 +189,14 @@ void ImportService::run(const std::string& username, sys_seconds now) {
             if (insertMonth(username, month, now) > 0 && onNewGames_) onNewGames_();
             if (stop_) return setStatus("idle", "stopped", count, total);  // partial month: not recorded
             db_->execSqlSync(
-                "insert into import_months(username, month_url) values($1,$2) "
-                "on conflict (username, month_url) do update set imported_at=now()",
-                username, url);
+                "insert into import_months(username, month_url, imported_at) values($1,$2,to_timestamp($3)) "
+                "on conflict (username, month_url) do update set imported_at=excluded.imported_at",
+                username, url, static_cast<double>(now.time_since_epoch().count()));
             setStatus("running", "", ++count, total);
         }
+        db_->execSqlSync(
+            "insert into settings(key, value) values($1, $2) on conflict (key) do update set value = excluded.value",
+            lastSyncKey(username), std::to_string(now.time_since_epoch().count()));
         setStatus("idle", "", count, total);
     } catch (const std::exception& e) {
         setStatus("error", e.what(), 0, 0);

@@ -6,6 +6,7 @@
 #include <memory>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <string>
 
@@ -39,6 +40,14 @@ class ImportService {
 
     // Synchronous.
     void run(const std::string& username, std::chrono::sys_seconds now);
+    // Joins a finished or running import without asking it to stop.
+    void wait();
+
+    // `now` of the last import of `username` that finished without error or stop.
+    std::optional<std::chrono::sys_seconds> lastSync(const std::string& username);
+    // Starts an import unless one is running, or the last success or the last attempt through
+    // this method is younger than minAge. True if it started.
+    bool syncIfStale(const std::string& username, std::chrono::sys_seconds now, std::chrono::seconds minAge);
     ImportStatus status() const;
 
    private:
@@ -57,4 +66,5 @@ class ImportService {
     std::thread thread_;
     std::atomic<bool> stop_{false};
     ImportStatus status_{"idle", "", 0, 0};
+    std::optional<std::chrono::sys_seconds> lastAttempt_;  // guarded by mu_
 };
