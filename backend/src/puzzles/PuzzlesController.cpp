@@ -77,7 +77,13 @@ void registerPuzzlesRoutes(const drogon::orm::DbClientPtr& db) {
                 if (!parseId(gameIdStr, gameId) || !parseId(plyStr, ply) || ply > 100000 || !name ||
                     !repo->isPuzzle(*name, gameId, static_cast<int>(ply)))
                     return cb(jsonError("puzzle not found", drogon::k404NotFound));
-                repo->recordAttempt(gameId, static_cast<int>(ply), (*json)["solved"].asBool());
+                int correctMoves = 0;
+                if (json->isMember("correctMoves")) {
+                    if (!(*json)["correctMoves"].isIntegral())
+                        return cb(jsonError("correctMoves must be an integer", drogon::k400BadRequest));
+                    correctMoves = static_cast<int>(std::clamp<Json::Int64>((*json)["correctMoves"].asInt64(), 0, 10));
+                }
+                repo->recordAttempt(gameId, static_cast<int>(ply), (*json)["solved"].asBool(), correctMoves);
                 auto resp = HttpResponse::newHttpResponse();
                 resp->setStatusCode(drogon::k204NoContent);
                 cb(resp);

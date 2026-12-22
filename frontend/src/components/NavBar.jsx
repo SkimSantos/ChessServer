@@ -6,6 +6,7 @@ const LINKS = [
   ['/games', 'Games', 'Games', 'games'],
   ['/puzzles', 'Puzzles', 'Puzzles', 'puzzle'],
   ['/repertoires', 'Repertoires', 'Openings', 'book'],
+  ['/stats', 'Stats', 'Stats', 'chart'],
   ['/setup', 'Setup', 'Setup', 'gear'],
 ];
 

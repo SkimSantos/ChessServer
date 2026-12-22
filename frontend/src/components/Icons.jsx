@@ -1,5 +1,6 @@
 // Inline stroke icons (24x24, currentColor) so they follow the text colour.
 const PATHS = {
+  chart: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   games: 'M4 6h16M4 12h16M4 18h10',
   puzzle: 'M10 3h4v3a2 2 0 104 0V3h3v7h-3a2 2 0 100 4h3v7h-7v-3a2 2 0 10-4 0v3H3v-7h3a2 2 0 100-4H3V3h7z',

@@ -7,6 +7,7 @@ import './styles/board.css';
 import './styles/dashboard.css';
 import './styles/puzzles.css';
 import './styles/repertoire.css';
+import './styles/stats.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

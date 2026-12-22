@@ -25,6 +25,7 @@
 #include "repertoire/RepertoireController.hpp"
 #include "repertoire/RepertoireRepo.hpp"
 #include "settings/SettingsController.hpp"
+#include "stats/StatsController.hpp"
 #include "web/StaticFiles.hpp"
 
 namespace {
@@ -111,6 +112,7 @@ int main() {
     scheduleAutoSync(db, importService);
     registerGamesRoutes(db);
     registerInsightsRoutes(db);
+    registerStatsRoutes(db);
     registerPuzzlesRoutes(db);
     registerRepertoireRoutes(repertoireRepo);
     registerStaticFiles(config.publicDir);

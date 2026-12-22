@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <sstream>
 
+#include "stats/Stats.hpp"
+
 namespace {
 constexpr size_t kMaxSolutionPlies = 5;  // 3 user moves + 2 replies
 
@@ -48,6 +50,15 @@ bool PuzzleRepo::isPuzzle(const std::string& username, int64_t gameId, int ply) 
                 .empty();
 }
 
-void PuzzleRepo::recordAttempt(int64_t gameId, int ply, bool solved) {
+void PuzzleRepo::recordAttempt(int64_t gameId, int ply, bool solved, int correctMoves) {
     db_->execSqlSync("insert into puzzle_attempts(game_id, ply, solved) values($1, $2, $3)", gameId, ply, solved);
+    auto r = db_->execSqlSync("select pv, tactic_motif from moves where game_id = $1 and ply = $2", gameId, ply);
+    if (r.empty()) return;
+    auto solution = r[0]["pv"].isNull() ? std::vector<std::string>{} : truncatedSolution(r[0]["pv"].as<std::string>());
+    int userMoves = std::max(1, static_cast<int>((solution.size() + 1) / 2));
+    int correct = solved ? userMoves : std::clamp(correctMoves, 0, userMoves - 1);
+    std::optional<std::string> motif =
+        r[0]["tactic_motif"].isNull() ? std::nullopt : std::optional<std::string>(r[0]["tactic_motif"].as<std::string>());
+    for (int i = 0; i < correct; ++i) logTrainingMove(db_, kSourcePuzzle, true, std::nullopt, motif);
+    if (!solved) logTrainingMove(db_, kSourcePuzzle, false, std::nullopt, motif);
 }

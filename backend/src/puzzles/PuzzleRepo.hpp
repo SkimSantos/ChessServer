@@ -21,7 +21,9 @@ class PuzzleRepo {
     std::optional<Puzzle> next(const std::string& username, std::optional<std::string> motif);
     // True when (gameId, ply) is a missed-tactic move of `username` within the window.
     bool isPuzzle(const std::string& username, int64_t gameId, int ply);
-    void recordAttempt(int64_t gameId, int ply, bool solved);
+    // Stores the attempt and logs its moves to training_moves: every user move of the solution
+    // as correct when solved, else min(correctMoves, user moves - 1) correct plus one wrong.
+    void recordAttempt(int64_t gameId, int ply, bool solved, int correctMoves = 0);
 
    private:
     drogon::orm::DbClientPtr db_;

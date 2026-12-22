@@ -71,7 +71,10 @@ export default function Puzzles() {
   useEffect(() => {
     if (!puzzle || recorded.current || (status !== 'solved' && status !== 'failed')) return;
     recorded.current = true;
-    apiPost(`/api/puzzles/${puzzle.gameId}/${puzzle.ply}/attempt`, { solved: status === 'solved' })
+    apiPost(`/api/puzzles/${puzzle.gameId}/${puzzle.ply}/attempt`, {
+      solved: status === 'solved',
+      correctMoves: Math.ceil(session.index / 2),  // user moves played (odd index: reply pending); ignored when solved
+    })
       .catch((err) => setError(err.message));
   }, [status, puzzle]);
 

@@ -1,10 +1,12 @@
 #include "repertoire/RepertoireRepo.hpp"
 
+#include <algorithm>
 #include <chess.hpp>
 #include <future>
 #include <stdexcept>
 
 #include "settings/Settings.hpp"
+#include "stats/Stats.hpp"
 
 using drogon::orm::Result;
 using drogon::orm::Row;
@@ -292,11 +294,27 @@ void RepertoireRepo::answer(int repertoireId, int64_t nodeId, bool correct) {
         st = {cur[0]["box"].as<int>(), std::chrono::sys_seconds(std::chrono::seconds(cur[0]["due"].as<int64_t>())),
               cur[0]["attempts"].as<int>(), cur[0]["failures"].as<int>()};
     st = applyAnswer(st, correct, now);
+    // Line of the drilled position, for the stats tab's errors by line.
+    std::vector<std::string> sans;
+    {
+        Repertoire rep = load(repertoireId);
+        std::map<int64_t, const RepNode*> byId;
+        for (const auto& x : rep.nodes) byId[x.id] = &x;
+        auto self = byId.find(nodeId);
+        for (auto p = self != byId.end() ? self->second->parentId : std::nullopt; p;) {
+            auto it = byId.find(*p);
+            if (it == byId.end()) break;
+            sans.push_back(it->second->san);
+            p = it->second->parentId;
+        }
+        std::reverse(sans.begin(), sans.end());
+    }
     db_->execSqlSync(
         "insert into drill_state(node_id, box, due_at, attempts, failures) values($1,$2,to_timestamp($3),$4,$5)"
         " on conflict (node_id) do update set box = excluded.box, due_at = excluded.due_at,"
         " attempts = excluded.attempts, failures = excluded.failures",
         nodeId, st.box, static_cast<double>(st.dueAt.time_since_epoch().count()), st.attempts, st.failures);
+    logTrainingMove(db_, kSourceDrill, correct, repertoireId, lineLabel(sans));
 }
 
 namespace {
@@ -362,8 +380,12 @@ void RepertoireRepo::answerMistake(int repertoireId, const std::string& epd, con
     std::lock_guard<std::recursive_mutex> lock(writeMu_);  // read-modify-write of mistake_progress
     Repertoire rep = load(repertoireId);
     int count = 0;
+    std::vector<std::string> sans;
     for (const auto& it : collectMistakes(rep, mistakeGamePlies(db_, repertoireId), drillStates(repertoireId)))
-        if (it.epd == epd && it.answerUci == answerUci) count = it.count;
+        if (it.epd == epd && it.answerUci == answerUci) {
+            count = it.count;
+            for (const auto& m : it.moves) sans.push_back(m.san);
+        }
     MistakeProgress p;
     auto cur = db_->execSqlSync(
         "select streak, cleared_count from mistake_progress where repertoire_id = $1 and epd = $2 and answer_uci = $3",
@@ -375,6 +397,7 @@ void RepertoireRepo::answerMistake(int repertoireId, const std::string& epd, con
         " on conflict (repertoire_id, epd, answer_uci) do update set streak = excluded.streak,"
         " cleared_count = excluded.cleared_count",
         repertoireId, epd, answerUci, p.streak, p.clearedCount);
+    logTrainingMove(db_, kSourceMistakes, correct, repertoireId, lineLabel(sans));
 }
 
 RepertoireRepo::GenerateResult RepertoireRepo::generate(bool byFamily, Threshold threshold) {

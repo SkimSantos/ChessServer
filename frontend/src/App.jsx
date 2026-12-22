@@ -12,6 +12,7 @@ import Repertoires from './pages/Repertoires.jsx';
 import RepertoireEditor from './pages/RepertoireEditor.jsx';
 import Drill from './pages/Drill.jsx';
 import MistakesDrill from './pages/MistakesDrill.jsx';
+import Stats from './pages/Stats.jsx';
 import RepertoireCheck from './pages/RepertoireCheck.jsx';
 
 export default function App() {
@@ -89,6 +90,7 @@ export default function App() {
         <Route path="/games" element={<Games />} />
         <Route path="/games/:id" element={<GameView />} />
         <Route path="/puzzles" element={<Puzzles />} />
+        <Route path="/stats" element={<Stats />} />
         <Route path="/repertoires" element={<Repertoires />} />
         <Route path="/repertoires/:id" element={<RepertoireEditor />} />
         <Route path="/repertoires/:id/drill" element={<Drill />} />

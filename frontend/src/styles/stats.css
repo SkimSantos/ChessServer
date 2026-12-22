@@ -1,0 +1,15 @@
+.segmented { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; width: fit-content; max-width: 100%; }
+.segmented__btn { flex: 1; background: var(--surface); color: var(--muted); border: 0; padding: 8px 14px; cursor: pointer; font: inherit; white-space: nowrap; }
+.segmented__btn + .segmented__btn { border-left: 1px solid var(--border); }
+.segmented__btn--on { background: var(--accent); color: #fff; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.stat-big { font-size: 1.8rem; font-weight: 700; margin: 0; }
+.stat-big .muted { font-size: 1rem; font-weight: 400; }
+.tally-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-2); }
+.tally-bar__seg--correct { background: var(--good); }
+.tally-bar__seg--inaccuracy { background: var(--inaccuracy); }
+.tally-bar__seg--wrong { background: var(--blunder); }
+@media (max-width: 700px) {
+  .segmented { width: 100%; }
+  .segmented__btn { padding: 10px 4px; min-height: 44px; }
+}
